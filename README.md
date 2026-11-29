@@ -1,16 +1,19 @@
 # Stackfall
 
-A neon falling-block puzzle game in Rust, using [macroquad](https://macroquad.rs).
+A container-yard falling-block puzzle game in Rust, using [macroquad](https://macroquad.rs).
 It's a rewrite of the earlier ncurses C++ version (`../tetris-cpp`), with a real window,
 GPU-drawn graphics and modern movement rules.
 
 ## Features
 
-- Beveled, glossy blocks in a custom neon palette, a glowing well that shifts hue each level,
-  and a drifting animated background
-- Ghost piece, hold slot, 5-piece next queue
-- Line clears flash and shatter into particles. Hard drops leave light trails. 4-line clears shake the screen.
-- Floating score popups, a smooth score counter and animated callouts (`QUAD!`, `COMBO x2`, `LEVEL 3`)
+- Set in a container port: the well is a ship's hold, every block is a container end face
+  in a shipping-line livery, and a gantry crane's trolley and spreader carry the falling piece
+  (design notes in [docs/DESIGN.md](docs/DESIGN.md))
+- Chalk-dashed ghost piece, hold slot, 5-piece next queue on painted yard slots, keycap key help
+- A hazard band on the hold's rim warns as the stack nears the top. Cleared rows slide out of the hold,
+  hard drops kick up dust, and 4-line clears shake the screen.
+- Score popups, a smooth score counter and short callouts ("Quad", "Combo x2", "Level 3")
+- `STACKFALL_REDUCED_MOTION=1` turns off screen shake and motion smoothing
 - SRS rotation with wall kicks (both directions), 7-bag randomizer,
   500 ms lock delay (15 resets), DAS 170 ms / ARR 50 ms
 - Same scoring as the C++ version: 100/300/500/800 × level, +50% for back-to-back quads,
@@ -29,7 +32,7 @@ cargo run --release
 ```
 
 Needs a Rust toolchain, OpenGL and X11 (it falls back to Wayland), and ALSA for sound.
-Text uses Liberation Sans Bold from `/usr/share/fonts` when it's installed, and the built-in font otherwise.
+Text uses Nimbus Sans Narrow from the URW base35 fonts when they're installed, falling back to Liberation Sans and then the built-in font.
 
 ## Controls
 
