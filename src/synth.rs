@@ -65,6 +65,8 @@ struct Tone {
     attack: f32,
     /// One-pole low-pass cutoff in Hz.
     lowpass: Option<f32>,
+    /// Hold at full level and fade over the last quarter (horns, whistles) instead of decaying.
+    held: bool,
 }
 
 impl Tone {
@@ -78,6 +80,7 @@ impl Tone {
             vol,
             attack: 0.002,
             lowpass: None,
+            held: false,
         }
     }
 
@@ -90,6 +93,11 @@ impl Tone {
         self.attack = s;
         self
     }
+
+    fn held(mut self) -> Self {
+        self.held = true;
+        self
+    }
 }
 
 /// Frequency of a note, in semitones relative to A4 (440 Hz).
@@ -98,6 +106,10 @@ fn note(semitones: i32) -> f32 {
 }
 
 const C5: i32 = 3;
+const G4: i32 = -2;
+const G5: i32 = 10;
+const A5: i32 = 12;
+const D6: i32 = 17;
 
 fn render_tones(tones: &[Tone]) -> Vec<f32> {
     let total = tones.iter().map(|t| t.start + t.dur).fold(0.0f32, f32::max);
@@ -166,7 +178,12 @@ fn render_tones(tones: &[Tone]) -> Vec<f32> {
             } else {
                 1.0
             };
-            let env = attack * (-time * decay_k).exp() * release;
+            let body = if t.held {
+                ((1.0 - progress) / 0.25).min(1.0)
+            } else {
+                (-time * decay_k).exp()
+            };
+            let env = attack * body * release;
 
             if let Some(o) = out.get_mut(start + i) {
                 *o += s * env * t.vol;
@@ -181,13 +198,64 @@ fn render_tones(tones: &[Tone]) -> Vec<f32> {
     out
 }
 
-fn arpeggio(semis: &[i32], spacing: f32, dur: f32, wave: Wave, vol: f32) -> Vec<Tone> {
-    semis
+/// Steel on steel: inharmonic partials over a short noisy strike.
+fn clank(start: f32, base: f32, vol: f32, dur: f32) -> Vec<Tone> {
+    let mut t: Vec<Tone> = [(1.0, 1.0), (2.31, 0.7), (3.78, 0.5), (5.12, 0.3)]
         .iter()
+        .map(|&(ratio, amp)| {
+            let f = base * ratio;
+            Tone::new(start, dur / ratio.sqrt(), f, f, Wave::Sine, vol * amp)
+        })
+        .collect();
+    t.push(Tone::new(start, 0.02, 1.0, 1.0, Wave::Noise, vol * 1.2).lp(5000.0));
+    t
+}
+
+/// A ship's horn: two reedy notes a fifth apart, with a slight scoop up into pitch.
+fn horn(start: f32, dur: f32, root: f32, vol: f32) -> Vec<Tone> {
+    let mut t = Vec::new();
+    for f in [root, root * 1.5] {
+        t.push(
+            Tone::new(start, dur, f * 0.96, f, Wave::Saw, vol)
+                .lp(1200.0)
+                .attack(0.04)
+                .held(),
+        );
+        t.push(
+            Tone::new(start, dur, f * 0.96, f, Wave::Square(0.5), vol * 0.5)
+                .lp(700.0)
+                .attack(0.04)
+                .held(),
+        );
+    }
+    t
+}
+
+/// A steam whistle toot.
+fn whistle(start: f32, dur: f32, f: f32, vol: f32) -> Vec<Tone> {
+    vec![
+        Tone::new(start, dur, f * 0.98, f, Wave::Sine, vol)
+            .attack(0.015)
+            .held(),
+        Tone::new(start, dur, f * 1.5 * 0.98, f * 1.5, Wave::Sine, vol * 0.35)
+            .attack(0.015)
+            .held(),
+        Tone::new(start, dur, 1.0, 1.0, Wave::Noise, vol * 0.15)
+            .lp(6000.0)
+            .attack(0.01)
+            .held(),
+    ]
+}
+
+/// Ship's bell rung `n` times, each ding a step higher.
+fn dings(n: usize, vol: f32) -> Vec<Tone> {
+    [G5, G5 + 4, G5 + 7, G5 + 12]
+        .iter()
+        .take(n)
         .enumerate()
         .map(|(i, &s)| {
             let f = note(s);
-            Tone::new(i as f32 * spacing, dur, f, f, wave, vol)
+            Tone::new(i as f32 * 0.11, 0.7, f, f, Wave::Bell, vol)
         })
         .collect()
 }
@@ -195,104 +263,98 @@ fn arpeggio(semis: &[i32], spacing: f32, dur: f32, wave: Wave, vol: f32) -> Vec<
 pub fn render(sfx: Sfx) -> Vec<f32> {
     use Wave::*;
     let tones: Vec<Tone> = match sfx {
-        Sfx::Move => vec![Tone::new(0.0, 0.035, 1250.0, 1050.0, Triangle, 0.22).lp(5000.0)],
+        // Ratchet tick of the trolley stepping along the beam.
+        Sfx::Move => vec![
+            Tone::new(0.0, 0.025, 1900.0, 1500.0, Triangle, 0.18).lp(6000.0),
+            Tone::new(0.0, 0.012, 1.0, 1.0, Noise, 0.14).lp(7000.0),
+        ],
+        // Winch ratchet: two quick clicks.
         Sfx::Rotate => vec![
-            Tone::new(0.0, 0.07, 640.0, 1150.0, Square(0.25), 0.14).lp(3500.0),
-            Tone::new(0.0, 0.05, 1280.0, 2300.0, Sine, 0.08),
+            Tone::new(0.0, 0.022, 1500.0, 1300.0, Triangle, 0.2).lp(6000.0),
+            Tone::new(0.0, 0.012, 1.0, 1.0, Noise, 0.14).lp(7000.0),
+            Tone::new(0.035, 0.03, 1700.0, 1400.0, Triangle, 0.2).lp(6000.0),
+            Tone::new(0.035, 0.012, 1.0, 1.0, Noise, 0.14).lp(7000.0),
         ],
+        // The crane's motor whirs as it swaps the piece.
         Sfx::Hold => vec![
-            Tone::new(0.0, 0.16, 380.0, 820.0, Sine, 0.35).attack(0.01),
-            Tone::new(0.03, 0.16, 760.0, 1300.0, Triangle, 0.14).attack(0.01),
+            Tone::new(0.0, 0.2, 170.0, 330.0, Saw, 0.26)
+                .lp(900.0)
+                .attack(0.02),
+            Tone::new(0.0, 0.2, 340.0, 660.0, Sine, 0.24).attack(0.02),
         ],
-        Sfx::Lock => vec![
-            Tone::new(0.0, 0.09, 230.0, 90.0, Sine, 0.5),
-            Tone::new(0.0, 0.035, 1.0, 1.0, Noise, 0.18).lp(2600.0),
-        ],
-        Sfx::HardDrop => vec![
-            Tone::new(0.0, 0.26, 170.0, 38.0, Sine, 0.85),
-            Tone::new(0.0, 0.14, 1.0, 1.0, Noise, 0.5).lp(1500.0),
-            Tone::new(0.0, 0.02, 2200.0, 1500.0, Triangle, 0.18),
-        ],
-        Sfx::Clear1 | Sfx::Clear2 | Sfx::Clear3 => {
-            let n = match sfx {
-                Sfx::Clear1 => 2,
-                Sfx::Clear2 => 3,
-                _ => 4,
-            };
-            let mut t = arpeggio(&[C5, C5 + 4, C5 + 7, C5 + 12][..n], 0.055, 0.5, Bell, 0.28);
-            // Airy sweep underneath.
-            t.push(
-                Tone::new(0.0, 0.3, 1.0, 1.0, Noise, 0.12)
-                    .lp(5000.0)
-                    .attack(0.05),
-            );
+        // A container set down: a thump and a clank.
+        Sfx::Lock => {
+            let mut t = vec![Tone::new(0.0, 0.12, 170.0, 70.0, Sine, 0.5)];
+            t.extend(clank(0.0, 610.0, 0.09, 0.2));
             t
         }
-        Sfx::Quad => {
-            let mut t = arpeggio(
-                &[C5, C5 + 4, C5 + 7, C5 + 12, C5 + 16, C5 + 19],
-                0.06,
-                0.8,
-                Bell,
-                0.26,
-            );
-            for s in [C5 - 12, C5 - 8, C5 - 5] {
-                let f = note(s);
-                t.push(
-                    Tone::new(0.05, 1.1, f, f, Square(0.5), 0.07)
-                        .lp(2200.0)
-                        .attack(0.03),
-                );
+        // Dropped from height: a boom, a heavier clank and the chains rattling.
+        Sfx::HardDrop => {
+            let mut t = vec![
+                Tone::new(0.0, 0.32, 130.0, 35.0, Sine, 0.85),
+                Tone::new(0.0, 0.16, 1.0, 1.0, Noise, 0.4).lp(1200.0),
+            ];
+            t.extend(clank(0.0, 410.0, 0.12, 0.35));
+            for (i, at) in [0.05f32, 0.085, 0.115, 0.16].iter().enumerate() {
+                t.push(Tone::new(*at, 0.025, 1.0, 1.0, Noise, 0.13 - i as f32 * 0.02).lp(6000.0));
             }
-            t.push(Tone::new(0.0, 0.5, 120.0, 50.0, Sine, 0.6));
-            t.push(
-                Tone::new(0.0, 0.5, 1.0, 1.0, Noise, 0.14)
-                    .lp(6000.0)
-                    .attack(0.08),
-            );
             t
         }
+        Sfx::Clear1 => dings(1, 0.3),
+        Sfx::Clear2 => dings(2, 0.3),
+        Sfx::Clear3 => dings(3, 0.3),
+        // Four lines: the ship answers with its horn, toot-tooooot, and the bell rings out.
+        Sfx::Quad => {
+            let mut t = horn(0.0, 0.2, note(G4 - 12), 0.17);
+            t.extend(horn(0.3, 0.95, note(G4 - 12), 0.17));
+            t.extend(dings(4, 0.22).into_iter().map(|mut d| {
+                d.start += 0.35;
+                d
+            }));
+            t.push(Tone::new(0.3, 0.5, 110.0, 50.0, Sine, 0.45));
+            t
+        }
+        // Steam whistle, toot toot, then a ding.
         Sfx::LevelUp => {
-            let g5 = C5 + 7;
-            let mut t = arpeggio(
-                &[g5, g5 + 4, g5 + 7, g5 + 12],
-                0.075,
-                0.22,
-                Square(0.5),
-                0.1,
-            )
-            .into_iter()
-            .map(|t| t.lp(3200.0))
-            .collect::<Vec<_>>();
-            t.push(Tone::new(0.3, 0.8, note(g5 + 12), note(g5 + 12), Bell, 0.3));
+            let mut t = whistle(0.0, 0.14, note(D6), 0.16);
+            t.extend(whistle(0.2, 0.22, note(D6), 0.16));
+            t.push(Tone::new(
+                0.48,
+                0.8,
+                note(G5 + 12),
+                note(G5 + 12),
+                Bell,
+                0.25,
+            ));
             t
         }
+        // The bay's full: a low foghorn, two long blasts, the second sagging.
         Sfx::GameOver => {
-            let semis = [0, -4, -7, -12];
-            let mut t: Vec<Tone> = semis
-                .iter()
-                .enumerate()
-                .map(|(i, &s)| {
-                    let f = note(s);
-                    let dur = if i == 3 { 1.3 } else { 0.5 };
-                    let end = if i == 3 { f * 0.94 } else { f };
-                    Tone::new(i as f32 * 0.26, dur, f, end, Saw, 0.2)
-                        .lp(1100.0)
-                        .attack(0.01)
-                })
-                .collect();
-            t.push(Tone::new(0.78, 1.3, 55.0, 45.0, Sine, 0.35).attack(0.02));
+            let root = note(G4 - 24);
+            let mut t = horn(0.0, 0.8, root, 0.26);
+            let mut second = horn(1.0, 1.4, root, 0.26);
+            for tone in &mut second {
+                tone.f1 *= 0.94;
+            }
+            t.extend(second);
             t
         }
-        Sfx::Pause => vec![
-            Tone::new(0.0, 0.06, 880.0, 880.0, Triangle, 0.22),
-            Tone::new(0.07, 0.09, 587.0, 587.0, Triangle, 0.22),
-        ],
-        Sfx::Resume => vec![
-            Tone::new(0.0, 0.06, 587.0, 587.0, Triangle, 0.22),
-            Tone::new(0.07, 0.09, 880.0, 880.0, Triangle, 0.22),
-        ],
-        Sfx::Start => arpeggio(&[C5, C5 + 7, C5 + 12], 0.06, 0.25, Triangle, 0.22),
+        Sfx::Pause => {
+            let mut t = whistle(0.0, 0.07, note(D6), 0.14);
+            t.extend(whistle(0.09, 0.1, note(A5), 0.14));
+            t
+        }
+        Sfx::Resume => {
+            let mut t = whistle(0.0, 0.07, note(A5), 0.14);
+            t.extend(whistle(0.09, 0.1, note(D6), 0.14));
+            t
+        }
+        // Shift starts: one toot and a ding.
+        Sfx::Start => {
+            let mut t = whistle(0.0, 0.2, note(D6), 0.14);
+            t.push(Tone::new(0.25, 0.6, note(G5), note(G5), Bell, 0.22));
+            t
+        }
     };
     render_tones(&tones)
 }
