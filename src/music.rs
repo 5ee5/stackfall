@@ -1,26 +1,32 @@
-//! Procedurally synthesized background music: an original 16-bar synthwave loop in A minor,
-//! rendered as four stems that loop in sync. The game fades stems in and out with the level.
-//! Pure code: no macroquad, unit-testable.
+//! Procedurally synthesized background music: an original 24-bar dockside shanty in G major,
+//! in a lilting 6/8. It's rendered as four stems that loop in sync, and the game fades them in
+//! and out with the level. Pure code: no macroquad, unit-testable.
+//!
+//! The band: tuba and accordion playing oom-pah-pah, harbour bells with the odd seagull,
+//! dock percussion (container thuds, metal clanks, chain shakers) and a tin whistle on the tune.
 
 use crate::synth::RATE;
 
-pub const BPM: f32 = 120.0;
-pub const BEAT: f32 = 60.0 / BPM;
-pub const BAR: f32 = BEAT * 4.0;
-pub const BARS: usize = 16;
+/// 6/8 at a dotted quarter of 100 bpm: each eighth note is 0.2 s and each bar is 1.2 s.
+pub const EIGHTH: f32 = 0.2;
+pub const BAR: f32 = EIGHTH * 6.0;
+pub const BARS: usize = 24;
 pub const LOOP_SECONDS: f32 = BAR * BARS as f32;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Stem {
-    /// Pads and bass, with a sidechain-style pump.
+    /// Tuba and accordion oom-pah, plus a distant ship horn.
     Base,
-    Arp,
-    Drums,
+    /// Harbour bells and gulls.
+    Bells,
+    /// Dock percussion.
+    Rhythm,
+    /// Tin whistle melody.
     Lead,
 }
 
 impl Stem {
-    pub const ALL: [Stem; 4] = [Stem::Base, Stem::Arp, Stem::Drums, Stem::Lead];
+    pub const ALL: [Stem; 4] = [Stem::Base, Stem::Bells, Stem::Rhythm, Stem::Lead];
 }
 
 /// Target stem volumes (in `Stem::ALL` order) for the current game state.
@@ -28,9 +34,9 @@ pub fn target_mix(level: u32, paused: bool, game_over: bool) -> [f32; 4] {
     if game_over {
         return [0.0; 4];
     }
-    let drums = if level >= 2 { 1.0 } else { 0.5 };
+    let rhythm = if level >= 2 { 1.0 } else { 0.5 };
     let lead = if level >= 3 { 1.0 } else { 0.0 };
-    let mut mix = [1.0, 1.0, drums, lead];
+    let mut mix = [1.0, 1.0, rhythm, lead];
     if paused {
         for v in &mut mix {
             *v *= 0.3;
@@ -41,82 +47,144 @@ pub fn target_mix(level: u32, paused: bool, game_over: bool) -> [f32; 4] {
 
 // ---------- harmony and melody ----------
 
-/// A chord: root in semitones relative to A4, plus a minor or major third.
+/// A chord: root as a pitch class in semitones above A (A=0, C=3, D=5, E=7, G=10), and its quality.
 #[derive(Clone, Copy)]
 struct Chord {
     root: i32,
     minor: bool,
 }
 
-const AM: Chord = Chord {
-    root: 0,
-    minor: true,
-};
-const F: Chord = Chord {
-    root: -4,
+const G: Chord = Chord {
+    root: 10,
     minor: false,
 };
 const C: Chord = Chord {
     root: 3,
     minor: false,
 };
-const G: Chord = Chord {
-    root: -2,
+const D: Chord = Chord {
+    root: 5,
     minor: false,
 };
-const DM: Chord = Chord {
-    root: -7,
+const EM: Chord = Chord {
+    root: 7,
     minor: true,
 };
-const E: Chord = Chord {
-    root: -5,
-    minor: false,
+const AM: Chord = Chord {
+    root: 0,
+    minor: true,
 };
 
-const PROGRESSION: [Chord; BARS] = [AM, F, C, G, AM, F, DM, E, F, G, AM, AM, DM, G, E, E];
+/// One chord per bar, or two when the second entry is set (it takes over at the half bar).
+#[rustfmt::skip]
+const PROGRESSION: [(Chord, Option<Chord>); BARS] = [
+    // A
+    (G, None), (G, None), (C, None), (G, None), (EM, None), (AM, None), (D, None), (D, None),
+    // A'
+    (G, None), (G, None), (C, None), (G, None), (EM, None), (C, None), (D, None), (G, None),
+    // B
+    (EM, None), (EM, None), (C, None), (D, None), (G, None), (EM, None), (AM, Some(D)), (G, None),
+];
 
 impl Chord {
-    fn tones(self) -> [i32; 3] {
-        [
-            self.root,
-            self.root + if self.minor { 3 } else { 4 },
-            self.root + 7,
-        ]
+    fn intervals(self) -> [i32; 3] {
+        [0, if self.minor { 3 } else { 4 }, 7]
+    }
+
+    /// Tuba root, kept between E2 and D#3.
+    fn bass(self) -> i32 {
+        let r = self.root - 24;
+        if r > -18 {
+            r - 12
+        } else {
+            r
+        }
+    }
+
+    /// Chord tones voiced between G3 and F#4, for the accordion.
+    fn voicing(self) -> [i32; 3] {
+        self.intervals().map(|i| {
+            let mut t = self.root + i - 12;
+            while t < -14 {
+                t += 12;
+            }
+            while t > -3 {
+                t -= 12;
+            }
+            t
+        })
     }
 }
 
-/// Lead melody: (bar, beat within bar, length in beats, semitones relative to A4).
+fn chord_at(bar: usize, eighth: usize) -> Chord {
+    let (first, second) = PROGRESSION[bar];
+    match second {
+        Some(c) if eighth >= 3 => c,
+        _ => first,
+    }
+}
+
+// Pitches relative to A4.
+const E4: i32 = -5;
+const G4: i32 = -2;
+const A4: i32 = 0;
+const B4: i32 = 2;
+const C5: i32 = 3;
+const D5: i32 = 5;
+const E5: i32 = 7;
+const FS5: i32 = 9;
+const G5: i32 = 10;
+const A5: i32 = 12;
+const B5: i32 = 14;
+
+/// Whistle tune: (bar, start eighth 0..6, length in eighths, pitch). Played an octave up.
 #[rustfmt::skip]
-const MELODY: &[(usize, f32, f32, i32)] = &[
-    (0, 0.0, 1.5, 7), (0, 1.5, 0.5, 5), (0, 2.0, 1.0, 3), (0, 3.0, 1.0, 7),
-    (1, 0.0, 1.5, 8), (1, 1.5, 0.5, 7), (1, 2.0, 2.0, 3),
-    (2, 0.0, 1.0, 10), (2, 1.0, 1.0, 7), (2, 2.0, 1.0, 3), (2, 3.0, 1.0, 5),
-    (3, 0.0, 1.5, 2), (3, 1.5, 0.5, 5), (3, 2.0, 2.0, -2),
-    (4, 0.0, 1.0, 12), (4, 1.0, 0.5, 10), (4, 1.5, 0.5, 7), (4, 2.0, 1.0, 3), (4, 3.0, 1.0, 7),
-    (5, 0.0, 1.0, 8), (5, 1.0, 1.0, 12), (5, 2.0, 2.0, 15),
-    (6, 0.0, 1.5, 17), (6, 1.5, 0.5, 15), (6, 2.0, 1.0, 12), (6, 3.0, 1.0, 8),
-    (7, 0.0, 2.0, 11), (7, 2.0, 2.0, 7),
-    (8, 0.0, 0.5, 12), (8, 0.5, 1.0, 15), (8, 1.5, 0.5, 12), (8, 2.0, 2.0, 8),
-    (9, 0.0, 0.5, 14), (9, 0.5, 1.0, 17), (9, 1.5, 0.5, 14), (9, 2.0, 2.0, 10),
-    (10, 0.0, 1.0, 15), (10, 1.0, 0.5, 14), (10, 1.5, 0.5, 12), (10, 2.0, 2.0, 7),
-    (11, 0.0, 1.0, 12), (11, 1.0, 1.0, 14), (11, 2.0, 1.0, 15), (11, 3.0, 1.0, 19),
-    (12, 0.0, 1.5, 20), (12, 1.5, 0.5, 19), (12, 2.0, 1.0, 17), (12, 3.0, 1.0, 12),
-    (13, 0.0, 1.5, 14), (13, 1.5, 0.5, 17), (13, 2.0, 2.0, 10),
-    (14, 0.0, 1.0, 11), (14, 1.0, 1.0, 14), (14, 2.0, 2.0, 19),
-    (15, 0.0, 1.0, 17), (15, 1.0, 1.0, 14), (15, 2.0, 1.0, 11), (15, 3.0, 1.0, 7),
+const MELODY: &[(usize, usize, usize, i32)] = &[
+    // A
+    (0, 0, 2, D5), (0, 2, 1, B4), (0, 3, 2, G4), (0, 5, 1, B4),
+    (1, 0, 2, D5), (1, 2, 1, E5), (1, 3, 3, D5),
+    (2, 0, 2, E5), (2, 2, 1, G5), (2, 3, 2, E5), (2, 5, 1, C5),
+    (3, 0, 3, D5), (3, 3, 3, B4),
+    (4, 0, 2, B4), (4, 2, 1, G4), (4, 3, 2, E4), (4, 5, 1, G4),
+    (5, 0, 2, A4), (5, 2, 1, C5), (5, 3, 2, E5), (5, 5, 1, C5),
+    (6, 0, 2, D5), (6, 2, 1, FS5), (6, 3, 2, A5), (6, 5, 1, FS5),
+    (7, 0, 3, D5), (7, 3, 1, A4), (7, 4, 1, B4), (7, 5, 1, C5),
+    // A'
+    (8, 0, 2, D5), (8, 2, 1, B4), (8, 3, 2, G4), (8, 5, 1, B4),
+    (9, 0, 2, D5), (9, 2, 1, G5), (9, 3, 2, FS5), (9, 5, 1, E5),
+    (10, 0, 2, E5), (10, 2, 1, C5), (10, 3, 2, E5), (10, 5, 1, G5),
+    (11, 0, 3, G5), (11, 3, 3, D5),
+    (12, 0, 2, E5), (12, 2, 1, D5), (12, 3, 2, B4), (12, 5, 1, G4),
+    (13, 0, 2, C5), (13, 2, 1, E5), (13, 3, 2, G5), (13, 5, 1, E5),
+    (14, 0, 2, D5), (14, 2, 1, C5), (14, 3, 2, B4), (14, 5, 1, A4),
+    (15, 0, 5, G4),
+    // B
+    (16, 0, 3, E5), (16, 3, 2, G5), (16, 5, 1, FS5),
+    (17, 0, 2, E5), (17, 2, 1, D5), (17, 3, 3, B4),
+    (18, 0, 2, C5), (18, 2, 1, E5), (18, 3, 3, G5),
+    (19, 0, 2, FS5), (19, 2, 1, E5), (19, 3, 2, D5), (19, 5, 1, A4),
+    (20, 0, 2, B4), (20, 2, 1, D5), (20, 3, 2, G5), (20, 5, 1, D5),
+    (21, 0, 2, E5), (21, 2, 1, G5), (21, 3, 3, B5),
+    (22, 0, 2, A5), (22, 2, 1, G5), (22, 3, 2, FS5), (22, 5, 1, E5),
+    (23, 0, 2, D5), (23, 2, 1, B4), (23, 3, 3, G4),
 ];
 
 fn freq(semitones_from_a4: i32) -> f32 {
     440.0 * 2f32.powf(semitones_from_a4 as f32 / 12.0)
 }
 
+fn at(bar: usize, eighth: usize) -> f32 {
+    bar as f32 * BAR + eighth as f32 * EIGHTH
+}
+
 // ---------- synthesis ----------
 
 #[derive(Clone, Copy)]
 enum Wave {
-    Saw,
-    Square(f32),
+    Sine,
     Triangle,
+    Square,
+    Saw,
 }
 
 #[derive(Clone, Copy)]
@@ -133,6 +201,27 @@ struct Voice {
     lowpass: f32,
     /// Vibrato depth in semitones, fading in after the attack.
     vibrato: f32,
+    /// Breath noise mixed in (for the whistle), as a fraction of the tone.
+    breath: f32,
+}
+
+impl Voice {
+    fn new(start: f32, gate: f32, freq: f32, wave: Wave, vol: f32) -> Self {
+        Self {
+            start,
+            gate,
+            freq,
+            wave,
+            vol,
+            attack: 0.005,
+            decay: 0.1,
+            sustain: 0.6,
+            release: 0.08,
+            lowpass: 4000.0,
+            vibrato: 0.0,
+            breath: 0.0,
+        }
+    }
 }
 
 fn loop_len() -> usize {
@@ -162,39 +251,6 @@ fn envelope(v: &Voice, t: f32) -> f32 {
     }
 }
 
-/// Add a voice into a looping buffer (indices wrap, so tails spill into the loop start).
-fn add_voice(buf: &mut [f32], v: &Voice) {
-    let len = buf.len();
-    let start = (v.start * RATE as f32) as usize;
-    let n = ((v.gate + v.release) * RATE as f32) as usize;
-    let a = lp_alpha(v.lowpass);
-    let mut phase = 0.0f32;
-    let mut lp = 0.0f32;
-    for i in 0..n {
-        let t = i as f32 / RATE as f32;
-        let vib = if v.vibrato > 0.0 {
-            let depth = v.vibrato * ((t - 0.15).max(0.0) * 4.0).min(1.0);
-            2f32.powf(depth * (t * std::f32::consts::TAU * 5.5).sin() / 12.0)
-        } else {
-            1.0
-        };
-        phase = (phase + v.freq * vib / RATE as f32).fract();
-        let s = match v.wave {
-            Wave::Saw => 2.0 * phase - 1.0,
-            Wave::Square(duty) => {
-                if phase < duty {
-                    1.0
-                } else {
-                    -1.0
-                }
-            }
-            Wave::Triangle => 1.0 - 4.0 * (phase - 0.5).abs(),
-        };
-        lp += a * (s - lp);
-        buf[(start + i) % len] += lp * envelope(v, t) * v.vol;
-    }
-}
-
 struct Noise(u32);
 
 impl Noise {
@@ -206,51 +262,152 @@ impl Noise {
     }
 }
 
-fn add_kick(buf: &mut [f32], at: f32, vol: f32) {
+/// Add a voice into a looping buffer (indices wrap, so tails spill into the loop start).
+fn add_voice(buf: &mut [f32], v: &Voice, noise: &mut Noise) {
     let len = buf.len();
-    let start = (at * RATE as f32) as usize;
-    let n = (0.35 * RATE as f32) as usize;
-    let mut phase = 0.0f32;
+    let start = (v.start * RATE as f32) as usize;
+    let n = ((v.gate + v.release) * RATE as f32) as usize;
+    let a = lp_alpha(v.lowpass);
+    let breath_a = lp_alpha(3500.0);
+    let (mut phase, mut lp, mut breath_lp) = (0.0f32, 0.0f32, 0.0f32);
     for i in 0..n {
         let t = i as f32 / RATE as f32;
-        let f = 45.0 + 110.0 * (-t * 28.0).exp();
-        phase = (phase + f / RATE as f32).fract();
-        let env = (-t * 9.0).exp() * (1.0 - i as f32 / n as f32);
-        let click = if t < 0.003 { 0.3 } else { 0.0 };
-        buf[(start + i) % len] += ((phase * std::f32::consts::TAU).sin() + click) * env * vol;
+        let vib = if v.vibrato > 0.0 {
+            let depth = v.vibrato * ((t - 0.12).max(0.0) * 5.0).min(1.0);
+            2f32.powf(depth * (t * std::f32::consts::TAU * 5.0).sin() / 12.0)
+        } else {
+            1.0
+        };
+        phase = (phase + v.freq * vib / RATE as f32).fract();
+        let p = phase * std::f32::consts::TAU;
+        let mut s = match v.wave {
+            Wave::Sine => p.sin() + 0.12 * (2.0 * p).sin(),
+            Wave::Triangle => 1.0 - 4.0 * (phase - 0.5).abs(),
+            Wave::Square => {
+                if phase < 0.5 {
+                    1.0
+                } else {
+                    -1.0
+                }
+            }
+            Wave::Saw => 2.0 * phase - 1.0,
+        };
+        if v.breath > 0.0 {
+            breath_lp += breath_a * (noise.next() - breath_lp);
+            s += breath_lp * v.breath;
+        }
+        lp += a * (s - lp);
+        buf[(start + i) % len] += lp * envelope(v, t) * v.vol;
     }
 }
 
-fn add_snare(buf: &mut [f32], at: f32, vol: f32, noise: &mut Noise) {
+/// A bell: a fundamental plus inharmonic partials that die away faster.
+fn add_bell(buf: &mut [f32], at: f32, f: f32, vol: f32, decay: f32) {
+    let len = buf.len();
+    let start = (at * RATE as f32) as usize;
+    let n = (decay * RATE as f32) as usize;
+    let k = 6.9 / decay;
+    let partials = [
+        (1.0, 1.0, 1.0),
+        (2.0, 0.45, 1.6),
+        (2.76, 0.3, 2.4),
+        (5.4, 0.15, 3.5),
+    ];
+    for i in 0..n {
+        let t = i as f32 / RATE as f32;
+        let mut s = 0.0;
+        for (ratio, amp, speed) in partials {
+            s += (t * f * ratio * std::f32::consts::TAU).sin() * amp * (-t * k * speed).exp();
+        }
+        let attack = (t / 0.002).min(1.0);
+        let tail = 1.0 - i as f32 / n as f32;
+        buf[(start + i) % len] += s * vol * attack * tail;
+    }
+}
+
+/// A container being set down on the quay: a short low thump.
+fn add_thud(buf: &mut [f32], at: f32, vol: f32) {
     let len = buf.len();
     let start = (at * RATE as f32) as usize;
     let n = (0.22 * RATE as f32) as usize;
-    let a = lp_alpha(6000.0);
-    let mut lp = 0.0f32;
     let mut phase = 0.0f32;
     for i in 0..n {
         let t = i as f32 / RATE as f32;
-        lp += a * (noise.next() - lp);
-        phase = (phase + 190.0 / RATE as f32).fract();
-        let tone = (phase * std::f32::consts::TAU).sin() * (-t * 30.0).exp() * 0.5;
+        let f = 55.0 + 75.0 * (-t * 35.0).exp();
+        phase = (phase + f / RATE as f32).fract();
         let env = (-t * 16.0).exp() * (1.0 - i as f32 / n as f32);
-        buf[(start + i) % len] += (lp * env + tone) * vol;
+        buf[(start + i) % len] += (phase * std::f32::consts::TAU).sin() * env * vol;
     }
 }
 
-fn add_hat(buf: &mut [f32], at: f32, vol: f32, dur: f32, noise: &mut Noise) {
+/// Steel on steel: inharmonic partials with a noisy strike.
+fn add_clank(buf: &mut [f32], at: f32, f: f32, vol: f32, noise: &mut Noise) {
     let len = buf.len();
     let start = (at * RATE as f32) as usize;
-    let n = (dur * RATE as f32) as usize;
-    let a = lp_alpha(7000.0);
+    let n = (0.28 * RATE as f32) as usize;
+    let partials = [
+        (1.0, 1.0),
+        (2.31, 0.7),
+        (3.78, 0.5),
+        (5.12, 0.35),
+        (6.9, 0.2),
+    ];
+    let a = lp_alpha(5000.0);
+    let mut lp = 0.0f32;
+    for i in 0..n {
+        let t = i as f32 / RATE as f32;
+        let mut s = 0.0;
+        for (ratio, amp) in partials {
+            s += (t * f * ratio * std::f32::consts::TAU).sin() * amp;
+        }
+        lp += a * (noise.next() - lp);
+        let strike = lp * (-t * 120.0).exp() * 1.5;
+        let env = (-t * 18.0).exp() * (1.0 - i as f32 / n as f32);
+        buf[(start + i) % len] += (s * 0.35 + strike) * env * vol;
+    }
+}
+
+/// A chain-link shaker hit: bright, short noise.
+fn add_chain(buf: &mut [f32], at: f32, vol: f32, noise: &mut Noise) {
+    let len = buf.len();
+    let start = (at * RATE as f32) as usize;
+    let n = (0.07 * RATE as f32) as usize;
+    let a = lp_alpha(6500.0);
     let mut lp = 0.0f32;
     for i in 0..n {
         let t = i as f32 / RATE as f32;
         let x = noise.next();
         lp += a * (x - lp);
         let hp = x - lp;
-        let env = (-t * (4.0 / dur)).exp() * (1.0 - i as f32 / n as f32);
-        buf[(start + i) % len] += hp * env * vol;
+        // Two quick rattles inside one hit, like loose links.
+        let rattle =
+            (-t * 70.0).exp() + 0.6 * (-(t - 0.025).max(0.0) * 90.0).exp() * f32::from(t > 0.025);
+        let tail = 1.0 - i as f32 / n as f32;
+        buf[(start + i) % len] += hp * rattle * tail * vol;
+    }
+}
+
+/// A gull's "kyow": a quick upward swoop that falls away.
+fn add_gull(buf: &mut [f32], at: f32, vol: f32) {
+    let len = buf.len();
+    let start = (at * RATE as f32) as usize;
+    let dur = 0.32;
+    let n = (dur * RATE as f32) as usize;
+    let mut phase = 0.0f32;
+    for i in 0..n {
+        let t = i as f32 / RATE as f32;
+        let x = t / dur;
+        let f = if x < 0.25 {
+            1500.0 + 1300.0 * (x / 0.25)
+        } else {
+            2800.0 - 1300.0 * ((x - 0.25) / 0.75)
+        };
+        let f = f * (1.0 + 0.03 * (t * 38.0).sin());
+        phase = (phase + f / RATE as f32).fract();
+        let p = phase * std::f32::consts::TAU;
+        let s = p.sin() + 0.3 * (2.0 * p).sin();
+        let env = (x / 0.08).min(1.0) * (1.0 - x).powf(1.5);
+        buf[(start + i) % len] += s * env * vol;
     }
 }
 
@@ -279,116 +436,109 @@ fn finish(buf: &mut [f32]) {
 
 fn render_base() -> Vec<f32> {
     let mut buf = vec![0.0; loop_len()];
-    for (bar, chord) in PROGRESSION.iter().enumerate() {
-        let t0 = bar as f32 * BAR;
-        // Pad: two detuned saws per chord tone, an octave below A4.
-        for tone in chord.tones() {
-            for detune in [-0.07f32, 0.07] {
-                add_voice(
-                    &mut buf,
-                    &Voice {
-                        start: t0,
-                        gate: BAR,
-                        freq: freq(tone - 12) * 2f32.powf(detune / 12.0),
-                        wave: Wave::Saw,
-                        vol: 0.05,
-                        attack: 0.35,
-                        decay: 0.6,
-                        sustain: 0.75,
-                        release: 0.5,
-                        lowpass: 1300.0,
-                        vibrato: 0.0,
-                    },
-                );
-            }
-        }
-        // Bass: eighth notes on the root, octave hops on some offbeats.
-        for eighth in 0..8 {
-            let up = matches!(eighth, 3 | 7);
-            add_voice(
-                &mut buf,
-                &Voice {
-                    start: t0 + eighth as f32 * BEAT / 2.0,
-                    gate: BEAT * 0.42,
-                    freq: freq(chord.root - 24 + if up { 12 } else { 0 }),
-                    wave: Wave::Saw,
-                    vol: 0.32,
-                    attack: 0.004,
-                    decay: 0.12,
-                    sustain: 0.45,
-                    release: 0.05,
-                    lowpass: 650.0,
-                    vibrato: 0.0,
-                },
-            );
-        }
-    }
-    // Sidechain pump: duck on every beat, like the kick is pushing the pads around.
-    for (i, s) in buf.iter_mut().enumerate() {
-        let t = (i as f32 / RATE as f32) % BEAT;
-        *s *= 1.0 - 0.45 * (-t * 9.0).exp();
-    }
-    finish(&mut buf);
-    buf
-}
-
-fn render_arp() -> Vec<f32> {
-    let mut buf = vec![0.0; loop_len()];
-    let pattern = [0usize, 1, 2, 3, 2, 1, 0, 2];
-    for (bar, chord) in PROGRESSION.iter().enumerate() {
-        let t = chord.tones();
-        let notes = [t[0], t[1], t[2], t[0] + 12];
-        for step in 0..16 {
-            let semis = notes[pattern[step % pattern.len()]];
-            add_voice(
-                &mut buf,
-                &Voice {
-                    start: bar as f32 * BAR + step as f32 * BEAT / 4.0,
-                    gate: BEAT / 4.0 * 0.6,
-                    freq: freq(semis),
-                    wave: Wave::Square(0.3),
-                    vol: 0.07,
-                    attack: 0.002,
-                    decay: 0.08,
-                    sustain: 0.2,
-                    release: 0.06,
-                    lowpass: 2600.0,
-                    vibrato: 0.0,
-                },
-            );
-        }
-    }
-    echo(&mut buf, BEAT * 0.75, 0.35, 0.6);
-    finish(&mut buf);
-    buf
-}
-
-fn render_drums() -> Vec<f32> {
-    let mut buf = vec![0.0; loop_len()];
-    let mut noise = Noise(0xC0FF_EE11);
+    let mut noise = Noise(0x0BAD_5EED);
     for bar in 0..BARS {
-        let t0 = bar as f32 * BAR;
-        let fill = bar % 8 == 7;
-        for beat in 0..4 {
-            let tb = t0 + beat as f32 * BEAT;
-            add_kick(&mut buf, tb, 0.65);
-            if beat % 2 == 1 && !(fill && beat == 3) {
-                add_snare(&mut buf, tb, 0.42, &mut noise);
-            }
-            // Offbeat open-ish hat, plus soft 16th ticks.
-            add_hat(&mut buf, tb + BEAT / 2.0, 0.22, 0.09, &mut noise);
-            for s in [1, 3] {
-                add_hat(&mut buf, tb + s as f32 * BEAT / 4.0, 0.08, 0.03, &mut noise);
+        // Tuba: "oom" on the root at the top of each half bar, the fifth on the second.
+        for (eighth, fifth) in [(0usize, false), (3, true)] {
+            let chord = chord_at(bar, eighth);
+            let semis = chord.bass() + if fifth { 7 } else { 0 };
+            let mut v = Voice::new(
+                at(bar, eighth),
+                EIGHTH * 1.6,
+                freq(semis),
+                Wave::Triangle,
+                0.42,
+            );
+            v.attack = 0.015;
+            v.decay = 0.12;
+            v.sustain = 0.55;
+            v.release = 0.07;
+            v.lowpass = 600.0;
+            add_voice(&mut buf, &v, &mut noise);
+            let mut buzz = v;
+            buzz.wave = Wave::Saw;
+            buzz.vol = 0.08;
+            buzz.lowpass = 450.0;
+            add_voice(&mut buf, &buzz, &mut noise);
+        }
+        // Accordion: "pah-pah" chord stabs, each tone on three slightly detuned reeds (musette).
+        for eighth in [1usize, 2, 4, 5] {
+            let chord = chord_at(bar, eighth);
+            for tone in chord.voicing() {
+                for detune in [-0.12f32, 0.0, 0.12] {
+                    let f = freq(tone) * 2f32.powf(detune / 12.0);
+                    let mut v = Voice::new(at(bar, eighth), EIGHTH * 0.55, f, Wave::Square, 0.022);
+                    v.attack = 0.01;
+                    v.decay = 0.06;
+                    v.sustain = 0.7;
+                    v.release = 0.05;
+                    v.lowpass = 1700.0;
+                    add_voice(&mut buf, &v, &mut noise);
+                }
             }
         }
-        if fill {
-            // Snare roll into the next phrase.
-            for s in 0..4 {
-                let vol = 0.2 + s as f32 * 0.08;
-                add_snare(
+    }
+    // A ship sounds its horn in the distance as the B section starts.
+    for semis in [-26, -19] {
+        let mut v = Voice::new(at(16, 0), 1.8, freq(semis), Wave::Saw, 0.06);
+        v.attack = 0.25;
+        v.decay = 0.3;
+        v.sustain = 0.85;
+        v.release = 0.9;
+        v.lowpass = 520.0;
+        v.vibrato = 0.04;
+        add_voice(&mut buf, &v, &mut noise);
+    }
+    finish(&mut buf);
+    buf
+}
+
+fn render_bells() -> Vec<f32> {
+    let mut buf = vec![0.0; loop_len()];
+    for bar in 0..BARS {
+        for (k, eighth) in [0usize, 3].into_iter().enumerate() {
+            let chord = chord_at(bar, eighth);
+            let tone = chord.root + chord.intervals()[(bar * 2 + k) % 3];
+            // Up around A5–A6, where a harbour bell or glockenspiel sits.
+            let mut semis = tone;
+            while semis < 12 {
+                semis += 12;
+            }
+            while semis > 24 {
+                semis -= 12;
+            }
+            let vol = if k == 0 { 0.11 } else { 0.07 };
+            add_bell(&mut buf, at(bar, eighth), freq(semis), vol, 0.9);
+        }
+    }
+    // A couple of gulls wheel over now and then.
+    for (bar, eighth) in [(5usize, 4usize), (17, 1), (17, 3)] {
+        add_gull(&mut buf, at(bar, eighth), 0.05);
+    }
+    echo(&mut buf, EIGHTH * 3.0, 0.3, 0.45);
+    finish(&mut buf);
+    buf
+}
+
+fn render_rhythm() -> Vec<f32> {
+    let mut buf = vec![0.0; loop_len()];
+    let mut noise = Noise(0xD0C5_1DE5);
+    for bar in 0..BARS {
+        add_thud(&mut buf, at(bar, 0), 0.6);
+        add_thud(&mut buf, at(bar, 3), 0.42);
+        add_clank(&mut buf, at(bar, 3), 520.0, 0.32, &mut noise);
+        for eighth in 0..6 {
+            let accent = if eighth % 3 == 0 { 0.32 } else { 0.16 };
+            add_chain(&mut buf, at(bar, eighth), accent, &mut noise);
+        }
+        // Every 8 bars: a run of clanks rising into the next phrase.
+        if bar % 8 == 7 {
+            for (i, eighth) in [3usize, 4, 5].into_iter().enumerate() {
+                add_clank(
                     &mut buf,
-                    t0 + 3.0 * BEAT + s as f32 * BEAT / 4.0,
-                    vol,
+                    at(bar, eighth),
+                    480.0 + i as f32 * 90.0,
+                    0.22 + i as f32 * 0.06,
                     &mut noise,
                 );
             }
@@ -400,28 +550,25 @@ fn render_drums() -> Vec<f32> {
 
 fn render_lead() -> Vec<f32> {
     let mut buf = vec![0.0; loop_len()];
-    for &(bar, beat, len, semis) in MELODY {
-        let f = freq(semis);
-        for (wave, vol) in [(Wave::Square(0.5), 0.07), (Wave::Triangle, 0.09)] {
-            add_voice(
-                &mut buf,
-                &Voice {
-                    start: bar as f32 * BAR + beat * BEAT,
-                    gate: len * BEAT * 0.92,
-                    freq: f,
-                    wave,
-                    vol,
-                    attack: 0.012,
-                    decay: 0.2,
-                    sustain: 0.7,
-                    release: 0.12,
-                    lowpass: 3200.0,
-                    vibrato: 0.18,
-                },
-            );
-        }
+    let mut noise = Noise(0x7157_1E55);
+    for &(bar, start, len, semis) in MELODY {
+        let mut v = Voice::new(
+            at(bar, start),
+            len as f32 * EIGHTH * 0.9,
+            freq(semis + 12),
+            Wave::Sine,
+            0.15,
+        );
+        v.attack = 0.025;
+        v.decay = 0.1;
+        v.sustain = 0.8;
+        v.release = 0.07;
+        v.lowpass = 6000.0;
+        v.vibrato = 0.22;
+        v.breath = 0.12;
+        add_voice(&mut buf, &v, &mut noise);
     }
-    echo(&mut buf, BEAT * 0.5, 0.3, 0.45);
+    echo(&mut buf, EIGHTH * 2.0, 0.25, 0.3);
     finish(&mut buf);
     buf
 }
@@ -429,8 +576,8 @@ fn render_lead() -> Vec<f32> {
 pub fn render(stem: Stem) -> Vec<f32> {
     match stem {
         Stem::Base => render_base(),
-        Stem::Arp => render_arp(),
-        Stem::Drums => render_drums(),
+        Stem::Bells => render_bells(),
+        Stem::Rhythm => render_rhythm(),
         Stem::Lead => render_lead(),
     }
 }
@@ -469,10 +616,24 @@ mod tests {
     }
 
     #[test]
-    fn melody_fits_its_bars() {
-        for &(bar, beat, len, _) in MELODY {
+    fn melody_fits_its_bars_and_never_overlaps() {
+        let mut last_end = 0.0f32;
+        for &(bar, start, len, _) in MELODY {
             assert!(bar < BARS);
-            assert!(beat + len <= 4.0 + 1e-6, "note overruns bar {bar}");
+            assert!(start + len <= 6, "note overruns bar {bar}");
+            let s = at(bar, start);
+            assert!(s >= last_end - 1e-4, "overlapping notes in bar {bar}");
+            last_end = s + len as f32 * EIGHTH;
+        }
+    }
+
+    #[test]
+    fn voicings_stay_in_range() {
+        for (first, second) in PROGRESSION {
+            for chord in [Some(first), second].into_iter().flatten() {
+                assert!((-29..=-18).contains(&chord.bass()));
+                assert!(chord.voicing().iter().all(|t| (-14..=-3).contains(t)));
+            }
         }
     }
 
