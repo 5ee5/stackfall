@@ -1,14 +1,17 @@
 //! Stackfall — a neon falling-block puzzle game. Rust rewrite of tetris-cpp.
 
+mod audio;
 mod core;
 mod fx;
 mod highscore;
 mod input;
 mod render;
+mod synth;
 
 use macroquad::miniquad::conf::{LinuxBackend, Platform};
 use macroquad::prelude::*;
 
+use crate::audio::Audio;
 use crate::core::{Event, Game};
 use crate::fx::Fx;
 use crate::input::Controls;
@@ -57,6 +60,7 @@ async fn main() {
     macroquad::rand::srand(seed);
 
     let renderer = Renderer::new(load_font());
+    let mut audio = Audio::load().await;
     let mut saved_high = highscore::load();
     let mut game = Game::new(seed, saved_high);
     let mut controls = Controls::default();
@@ -82,18 +86,24 @@ async fn main() {
             break;
         }
 
+        if is_key_pressed(KeyCode::M) {
+            audio.muted = !audio.muted;
+        }
+
         let input = controls.poll(dt);
         game.update(dt, &input);
-        for event in game.take_events() {
+        let events = game.take_events();
+        audio.handle(&events, &game);
+        for event in &events {
             if matches!(event, Event::GameOver | Event::Restarted) {
                 save_if_higher(&game);
             }
-            fx.handle(&event, &game);
+            fx.handle(event, &game);
         }
         fx.update(dt, &game);
 
         clear_background(BLACK);
-        renderer.draw(&game, &fx);
+        renderer.draw(&game, &fx, audio.muted);
         next_frame().await;
     }
 }

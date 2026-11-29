@@ -6,7 +6,7 @@ description = "A neon falling-block puzzle game (Rust rewrite of tetris-cpp)"
 license = "MIT"
 
 [dependencies]
-macroquad = "0.4"
+macroquad = { version = "0.4", features = ["audio"] }
 
 [profile.dev]
 opt-level = 1
@@ -16,3 +16,6 @@ opt-level = 3
 
 [profile.release]
 lto = "thin"
+
+[dev-dependencies]
+hound = "3"

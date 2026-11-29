@@ -15,7 +15,9 @@ GPU-drawn graphics and modern movement rules.
   500 ms lock delay (15 resets), DAS 170 ms / ARR 50 ms
 - Same scoring as the C++ version: 100/300/500/800 × level, +50% for back-to-back quads,
   a combo bonus of 50 × chain × level, and +2 per hard-dropped cell
-- Pause, restart, persistent high score
+- Sound effects synthesized in code at startup (no audio files): move ticks, rotate, hold,
+  lock and hard-drop thuds, line-clear chimes, rising combo pings, level-up and game-over jingles
+- Pause, restart, mute, persistent high score
 - Resizable window
 
 ## Build and run
@@ -24,7 +26,7 @@ GPU-drawn graphics and modern movement rules.
 cargo run --release
 ```
 
-Needs a Rust toolchain plus OpenGL and X11 (it falls back to Wayland) development libraries.
+Needs a Rust toolchain, OpenGL and X11 (it falls back to Wayland), and ALSA for sound.
 Text uses Liberation Sans Bold from `/usr/share/fonts` when it's installed, and the built-in font otherwise.
 
 ## Controls
@@ -38,6 +40,7 @@ Text uses Liberation Sans Bold from `/usr/share/fonts` when it's installed, and 
 | Z or Ctrl | Rotate counter-clockwise |
 | C or Shift | Hold |
 | P or Esc | Pause |
+| M | Mute / unmute sound |
 | R | Restart (paused or game over) |
 | Q | Quit |
 
@@ -53,6 +56,8 @@ Stored as a plain number in `$XDG_DATA_HOME/stackfall/highscore`
 - `src/input.rs`: keyboard mapping and DAS/ARR auto-repeat
 - `src/render.rs`: layout and all drawing
 - `src/fx.rs`: particles, screen shake, popups, trails and background
+- `src/synth.rs`: procedural sound-effect synthesis and WAV encoding (unit tested)
+- `src/audio.rs`: maps game events to sound effects
 - `src/highscore.rs`: persistence
 
 ## License
