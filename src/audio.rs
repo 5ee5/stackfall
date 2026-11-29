@@ -1,16 +1,28 @@
-//! Plays the synthesized sound effects in response to game events.
+//! Plays the synthesized sound effects in response to game events, and mixes the music stems.
 
 use std::collections::HashMap;
 
-use macroquad::audio::{load_sound_from_bytes, play_sound, PlaySoundParams, Sound};
+use macroquad::audio::{
+    load_sound_from_bytes, play_sound, set_sound_volume, stop_sound, PlaySoundParams, Sound,
+};
 
 use crate::core::{Event, Game};
+use crate::music::{self, Stem};
 use crate::synth::{self, Sfx, COMBO_STEPS};
+
+/// Music sits under the effects.
+const MUSIC_VOLUME: f32 = 0.55;
+/// How fast stems fade toward their target volume (per second).
+const FADE_RATE: f32 = 1.5;
 
 pub struct Audio {
     sounds: HashMap<Sfx, Sound>,
     combo: Vec<Sound>,
+    stems: Vec<Sound>,
+    stem_volume: [f32; 4],
+    music_started: bool,
     pub muted: bool,
+    pub music_on: bool,
 }
 
 impl Audio {
@@ -28,10 +40,70 @@ impl Audio {
                 combo.push(s);
             }
         }
+        let mut stems = Vec::new();
+        for stem in Stem::ALL {
+            match load_sound_from_bytes(&synth::to_wav(&music::render(stem))).await {
+                Ok(s) => stems.push(s),
+                Err(_) => {
+                    // Layers must stay in sync, so drop the music entirely if one fails.
+                    stems.clear();
+                    break;
+                }
+            }
+        }
         Self {
             sounds,
             combo,
+            stems,
+            stem_volume: [0.0; 4],
+            music_started: false,
             muted: false,
+            music_on: true,
+        }
+    }
+
+    /// Start every stem on the same frame (the mixer starts them on the same sample).
+    fn start_music(&mut self) {
+        for s in &self.stems {
+            stop_sound(s);
+        }
+        for (s, v) in self.stems.iter().zip(&mut self.stem_volume) {
+            *v = 0.0;
+            play_sound(
+                s,
+                PlaySoundParams {
+                    looped: true,
+                    volume: 0.0,
+                },
+            );
+        }
+        self.music_started = true;
+    }
+
+    /// Per-frame music mixing: fade each stem toward its target for the game state.
+    pub fn update_music(&mut self, dt: f32, game: &Game) {
+        if self.stems.is_empty() {
+            return;
+        }
+        if !self.music_started {
+            self.start_music();
+        }
+        let mut target = music::target_mix(game.level, game.paused, game.is_over());
+        if self.muted || !self.music_on {
+            target = [0.0; 4];
+        }
+        let step = FADE_RATE * dt;
+        for (i, s) in self.stems.iter().enumerate() {
+            let cur = self.stem_volume[i];
+            let next = if cur < target[i] {
+                (cur + step).min(target[i])
+            } else {
+                (cur - step).max(target[i])
+            };
+            if next != cur {
+                self.stem_volume[i] = next;
+                set_sound_volume(s, next * MUSIC_VOLUME);
+            }
         }
     }
 
@@ -51,7 +123,11 @@ impl Audio {
     }
 
     /// React to one frame's worth of events. `game` is the state after the update.
-    pub fn handle(&self, events: &[Event], game: &Game) {
+    pub fn handle(&mut self, events: &[Event], game: &Game) {
+        if events.contains(&Event::Restarted) && !self.stems.is_empty() {
+            // Fresh game, fresh song.
+            self.start_music();
+        }
         let hard_dropped = events.iter().any(|e| matches!(e, Event::HardDrop { .. }));
         for event in events {
             match event {

@@ -17,6 +17,8 @@ GPU-drawn graphics and modern movement rules.
   a combo bonus of 50 × chain × level, and +2 per hard-dropped cell
 - Sound effects synthesized in code at startup (no audio files): move ticks, rotate, hold,
   lock and hard-drop thuds, line-clear chimes, rising combo pings, level-up and game-over jingles
+- Original synthwave soundtrack, also generated in code: a 16-bar loop in four layers
+  (pads and bass, arpeggio, drums, lead) that build up as you level, duck while paused and fade out at game over
 - Pause, restart, mute, persistent high score
 - Resizable window
 
@@ -40,7 +42,8 @@ Text uses Liberation Sans Bold from `/usr/share/fonts` when it's installed, and 
 | Z or Ctrl | Rotate counter-clockwise |
 | C or Shift | Hold |
 | P or Esc | Pause |
-| M | Mute / unmute sound |
+| M | Mute / unmute all sound |
+| N | Music on / off |
 | R | Restart (paused or game over) |
 | Q | Quit |
 
@@ -57,7 +60,8 @@ Stored as a plain number in `$XDG_DATA_HOME/stackfall/highscore`
 - `src/render.rs`: layout and all drawing
 - `src/fx.rs`: particles, screen shake, popups, trails and background
 - `src/synth.rs`: procedural sound-effect synthesis and WAV encoding (unit tested)
-- `src/audio.rs`: maps game events to sound effects
+- `src/music.rs`: procedural music: chord progression, melody and stem synthesis (unit tested)
+- `src/audio.rs`: maps game events to sound effects and mixes the music stems
 - `src/highscore.rs`: persistence
 
 ## License

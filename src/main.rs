@@ -5,6 +5,7 @@ mod core;
 mod fx;
 mod highscore;
 mod input;
+mod music;
 mod render;
 mod synth;
 
@@ -89,11 +90,15 @@ async fn main() {
         if is_key_pressed(KeyCode::M) {
             audio.muted = !audio.muted;
         }
+        if is_key_pressed(KeyCode::N) {
+            audio.music_on = !audio.music_on;
+        }
 
         let input = controls.poll(dt);
         game.update(dt, &input);
         let events = game.take_events();
         audio.handle(&events, &game);
+        audio.update_music(dt, &game);
         for event in &events {
             if matches!(event, Event::GameOver | Event::Restarted) {
                 save_if_higher(&game);
@@ -103,7 +108,7 @@ async fn main() {
         fx.update(dt, &game);
 
         clear_background(BLACK);
-        renderer.draw(&game, &fx, audio.muted);
+        renderer.draw(&game, &fx, audio.muted, audio.music_on);
         next_frame().await;
     }
 }

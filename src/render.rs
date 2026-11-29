@@ -153,7 +153,7 @@ impl Renderer {
 
     // ---------- frame ----------
 
-    pub fn draw(&self, game: &Game, fx: &Fx, muted: bool) {
+    pub fn draw(&self, game: &Game, fx: &Fx, muted: bool, music_on: bool) {
         let l = Layout::compute(fx.shake);
         let hue = level_hue(game.level);
 
@@ -169,7 +169,7 @@ impl Renderer {
         self.draw_hold(game, &l);
         self.draw_next(game, &l);
         self.draw_stats(game, fx, &l);
-        self.draw_controls(&l, muted);
+        self.draw_controls(&l, muted, music_on);
         self.draw_popups_and_banners(fx, &l);
 
         if game.paused {
@@ -617,9 +617,9 @@ impl Renderer {
         self.text(s, x + (w - d.x) / 2.0, y + h / 2.0 + d.y / 2.0, size, c);
     }
 
-    fn draw_controls(&self, l: &Layout, muted: bool) {
+    fn draw_controls(&self, l: &Layout, muted: bool, music_on: bool) {
         let top = l.left.y + l.cell * 4.8;
-        let h = l.cell * 7.8;
+        let h = l.cell * 8.4;
         let pos = vec2(l.left.x, top);
         self.draw_panel(pos, l.panel_w, h, "KEYS", l);
         let rows = [
@@ -631,6 +631,7 @@ impl Renderer {
             ("C", "hold"),
             ("P", "pause"),
             ("M", if muted { "unmute" } else { "mute" }),
+            ("N", if music_on { "music off" } else { "music on" }),
             ("Q", "quit"),
         ];
         let size = l.cell * 0.34;

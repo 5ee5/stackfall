@@ -176,7 +176,7 @@ fn render_tones(tones: &[Tone]) -> Vec<f32> {
 
     // Gentle soft clip so layered sounds never hard-clip.
     for s in &mut out {
-        *s = (*s * 1.2).tanh() / 1.2f32.tanh();
+        *s = s.tanh();
     }
     out
 }
