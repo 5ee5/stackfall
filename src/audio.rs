@@ -81,14 +81,29 @@ impl Audio {
     }
 
     /// Per-frame music mixing: fade each stem toward its target for the game state.
-    pub fn update_music(&mut self, dt: f32, game: &Game) {
+    /// Leaving the title screen for the first game.
+    pub fn game_start(&self) {
+        self.play(Sfx::Start, 0.6);
+    }
+
+    /// The title container landing.
+    pub fn title_landing(&self) {
+        self.play(Sfx::HardDrop, 0.8);
+    }
+
+    /// `title` is true while the title screen shows: just the base and bells.
+    pub fn update_music(&mut self, dt: f32, game: &Game, title: bool) {
         if self.stems.is_empty() {
             return;
         }
         if !self.music_started {
             self.start_music();
         }
-        let mut target = music::target_mix(game.level, game.paused, game.is_over());
+        let mut target = if title {
+            [1.0, 1.0, 0.0, 0.0]
+        } else {
+            music::target_mix(game.level, game.paused, game.is_over())
+        };
         if self.muted || !self.music_on {
             target = [0.0; 4];
         }
