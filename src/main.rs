@@ -16,7 +16,7 @@ use crate::audio::Audio;
 use crate::core::{Event, Game};
 use crate::fx::Fx;
 use crate::input::Controls;
-use crate::render::{Fonts, Renderer};
+use crate::render::{Fonts, Renderer, TITLE_LAND, TITLE_WIDTH};
 
 /// Nimbus Sans Narrow is the condensed grotesque the design calls for (see docs/DESIGN.md);
 /// Liberation Sans is the fallback, then macroquad's built-in font.
@@ -85,6 +85,12 @@ async fn main() {
     let reduced_motion = std::env::var_os("STACKFALL_REDUCED_MOTION").is_some_and(|v| v != "0");
     let mut fx = Fx::new(reduced_motion);
     fx.handle(&Event::Restarted, &game);
+    // The title screen's clock; `None` once a game is under way.
+    let mut title: Option<f32> = Some(if reduced_motion {
+        TITLE_LAND + 1.0
+    } else {
+        0.0
+    });
 
     // Let us save the high score when the window is closed.
     prevent_quit();
@@ -112,11 +118,29 @@ async fn main() {
             audio.music_on = !audio.music_on;
         }
 
-        let input = controls.poll(dt);
-        game.update(dt, &input);
+        if let Some(t) = title.as_mut() {
+            let before = *t;
+            *t += dt;
+            if before < TITLE_LAND && *t >= TITLE_LAND {
+                let x0 = (core::WIDTH as f32 - TITLE_WIDTH) / 2.0;
+                fx.title_landing(x0, x0 + TITLE_WIDTH, core::VISIBLE_HEIGHT as f32);
+                audio.title_landing();
+            }
+            let start = [KeyCode::Enter, KeyCode::KpEnter, KeyCode::Space];
+            if *t > 0.3 && start.iter().any(|&k| is_key_pressed(k)) {
+                title = None;
+                // The game built at launch hasn't been updated yet, so it's already fresh:
+                // no restart (which would also cut the music back to bar 1). Game input starts
+                // next frame, so this key press doesn't also hard-drop.
+                audio.game_start();
+            }
+        } else {
+            let input = controls.poll(dt);
+            game.update(dt, &input);
+        }
         let events = game.take_events();
         audio.handle(&events, &game);
-        audio.update_music(dt, &game);
+        audio.update_music(dt, &game, title.is_some());
         for event in &events {
             if matches!(event, Event::GameOver | Event::Restarted) {
                 save_if_higher(&game);
@@ -125,7 +149,7 @@ async fn main() {
         }
         fx.update(dt, &game);
 
-        renderer.draw(&game, &fx, audio.muted, audio.music_on);
+        renderer.draw(&game, &fx, audio.muted, audio.music_on, title);
         next_frame().await;
     }
 }

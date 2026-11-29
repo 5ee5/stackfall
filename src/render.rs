@@ -61,6 +61,13 @@ fn group_digits(n: u64) -> String {
     out
 }
 
+/// Seconds the title container takes to be lowered into the hold.
+pub const TITLE_LAND: f32 = 1.6;
+/// Width of the title container, in cells.
+pub const TITLE_WIDTH: f32 = 8.4;
+/// Height of the title container, in cells. It comes to rest on the floor of the hold.
+pub const TITLE_HEIGHT: f32 = 2.6;
+
 // ---------- layout ----------
 
 struct Layout {
@@ -219,8 +226,13 @@ impl Renderer {
 
     // ---------- frame ----------
 
-    pub fn draw(&self, game: &Game, fx: &Fx, muted: bool, music_on: bool) {
+    /// `title` is the title screen's clock while it's showing.
+    pub fn draw(&self, game: &Game, fx: &Fx, muted: bool, music_on: bool, title: Option<f32>) {
         let l = Layout::compute(fx.shake);
+        if let Some(t) = title {
+            self.draw_title(game, fx, t, muted, music_on, &l);
+            return;
+        }
 
         self.draw_quay(&l);
         self.draw_gantry_legs(&l);
@@ -235,7 +247,7 @@ impl Renderer {
         self.draw_crane(game, fx, &l);
         self.draw_dust(fx, &l);
 
-        self.draw_left_column(game, muted, music_on, &l);
+        self.draw_left_column(game, muted, music_on, false, &l);
         self.draw_right_column(game, fx, &l);
         self.draw_callouts(fx, &l);
 
@@ -483,6 +495,29 @@ impl Renderer {
 
     fn draw_crane(&self, game: &Game, fx: &Fx, l: &Layout) {
         let c = l.cell;
+        let trolley_x = l.board.x + fx.crane.x * c;
+        // Spreader: locked onto the piece itself; only the trolley eases, so the cables angle
+        // between them while the piece moves.
+        let carrying = game.phase == Phase::Playing && !game.paused;
+        let (spreader_cx, spreader_y, half) = if carrying {
+            let cells = game.active.kind.cells(game.active.rotation);
+            let min_x = cells.iter().map(|p| p.0).min().unwrap_or(0) as f32;
+            let max_x = cells.iter().map(|p| p.0).max().unwrap_or(0) as f32;
+            let min_y = cells.iter().map(|p| p.1).min().unwrap_or(0) as f32;
+            let vis = fx.piece_visual;
+            let cx = l.board.x + (vis.x + (min_x + max_x + 1.0) / 2.0) * c;
+            let top = l.board.y + (vis.y + min_y - HIDDEN_ROWS as f32) * c - c * 0.16;
+            (cx, top, (max_x - min_x + 1.0) * c / 2.0 - c * 0.1)
+        } else {
+            let parked = l.board.y + (fx.crane.y - HIDDEN_ROWS as f32) * c - c * 0.16;
+            (trolley_x, parked, c * 0.9)
+        };
+        self.draw_rig(trolley_x, spreader_cx, spreader_y, half, l);
+    }
+
+    /// Beam, trolley, cables and spreader. `spreader_y` is the spreader's top edge.
+    fn draw_rig(&self, trolley_x: f32, spreader_cx: f32, spreader_y: f32, half: f32, l: &Layout) {
+        let c = l.cell;
         let x0 = l.left_x - c * 0.4;
         let x1 = l.right_x + l.col_w + c * 0.4;
 
@@ -516,7 +551,6 @@ impl Renderer {
         }
 
         // Trolley on the beam.
-        let trolley_x = l.board.x + fx.crane.x * c;
         let tw = c * 1.5;
         let ty = l.beam_y - c * 0.28;
         draw_rectangle(trolley_x - tw / 2.0, ty, tw, c * 0.3, INK);
@@ -531,22 +565,6 @@ impl Renderer {
             draw_circle(trolley_x + wx * c, l.beam_y, c * 0.09, mix(INK, RIM, 0.5));
         }
 
-        // Spreader: locked onto the piece itself; only the trolley eases, so the cables angle
-        // between them while the piece moves.
-        let carrying = game.phase == Phase::Playing && !game.paused;
-        let (spreader_cx, spreader_y, half) = if carrying {
-            let cells = game.active.kind.cells(game.active.rotation);
-            let min_x = cells.iter().map(|p| p.0).min().unwrap_or(0) as f32;
-            let max_x = cells.iter().map(|p| p.0).max().unwrap_or(0) as f32;
-            let min_y = cells.iter().map(|p| p.1).min().unwrap_or(0) as f32;
-            let vis = fx.piece_visual;
-            let cx = l.board.x + (vis.x + (min_x + max_x + 1.0) / 2.0) * c;
-            let top = l.board.y + (vis.y + min_y - HIDDEN_ROWS as f32) * c - c * 0.16;
-            (cx, top, (max_x - min_x + 1.0) * c / 2.0 - c * 0.1)
-        } else {
-            let parked = l.board.y + (fx.crane.y - HIDDEN_ROWS as f32) * c - c * 0.16;
-            (trolley_x, parked, c * 0.9)
-        };
         let spreader_y = spreader_y.max(l.beam_y + l.beam_h + c * 0.3);
         let cable = alpha(INK, 0.9);
         let cable_top = l.beam_y + l.beam_h;
@@ -644,7 +662,15 @@ impl Renderer {
         w
     }
 
-    fn draw_left_column(&self, game: &Game, muted: bool, music_on: bool, l: &Layout) {
+    /// On the title screen the big logo is in the hold, so this column shows only the keys.
+    fn draw_left_column(
+        &self,
+        game: &Game,
+        muted: bool,
+        music_on: bool,
+        title_screen: bool,
+        l: &Layout,
+    ) {
         let x = l.left_x;
         let c = l.cell;
 
@@ -655,39 +681,12 @@ impl Renderer {
             size *= l.col_w / w;
         }
         let title_base = l.board.y + size * 0.78;
-        self.text("Stackfall", x, title_base, size, Weight::Bold, INK);
-
-        // Hold slot.
         let label_y = title_base + c * 1.5;
-        self.text(
-            "Hold",
-            x,
-            label_y,
-            l.t12(),
-            Weight::Regular,
-            alpha(INK, 0.75),
-        );
         let slot_y = label_y + c * 0.45;
         let slot_h = c * 3.0;
-        self.slot(x, slot_y, l.col_w, slot_h, l);
-        if let Some(k) = game.hold {
-            let center = vec2(x + l.col_w / 2.0, slot_y + slot_h / 2.0);
-            let (color, opacity) = if game.hold_used {
-                (faded(livery(k)), 0.55)
-            } else {
-                (livery(k), 1.0)
-            };
-            self.draw_piece_in(k, center, c * 0.8, color, opacity);
-        } else {
-            self.text_centered(
-                "Press C to hold a piece",
-                x + l.col_w / 2.0,
-                slot_y + slot_h / 2.0,
-                l.t12(),
-                1.0,
-                Weight::Regular,
-                alpha(INK, 0.5),
-            );
+        if !title_screen {
+            self.text("Stackfall", x, title_base, size, Weight::Bold, INK);
+            self.draw_hold_slot(game, x, label_y, slot_y, slot_h, l);
         }
 
         // Key help, drawn as keycaps.
@@ -714,6 +713,47 @@ impl Renderer {
             let color = if off { alpha(INK, 0.45) } else { INK };
             self.text(action, action_x, y, l.t12(), Weight::Regular, color);
             y += c * 0.72;
+        }
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn draw_hold_slot(
+        &self,
+        game: &Game,
+        x: f32,
+        label_y: f32,
+        slot_y: f32,
+        slot_h: f32,
+        l: &Layout,
+    ) {
+        let c = l.cell;
+        self.text(
+            "Hold",
+            x,
+            label_y,
+            l.t12(),
+            Weight::Regular,
+            alpha(INK, 0.75),
+        );
+        self.slot(x, slot_y, l.col_w, slot_h, l);
+        if let Some(k) = game.hold {
+            let center = vec2(x + l.col_w / 2.0, slot_y + slot_h / 2.0);
+            let (color, opacity) = if game.hold_used {
+                (faded(livery(k)), 0.55)
+            } else {
+                (livery(k), 1.0)
+            };
+            self.draw_piece_in(k, center, c * 0.8, color, opacity);
+        } else {
+            self.text_centered(
+                "Press C to hold a piece",
+                x + l.col_w / 2.0,
+                slot_y + slot_h / 2.0,
+                l.t12(),
+                1.0,
+                Weight::Regular,
+                alpha(INK, 0.5),
+            );
         }
     }
 
@@ -881,64 +921,211 @@ impl Renderer {
         );
     }
 
+    /// The results slip: a manifest for the run, with dotted leaders like a printed form.
     fn draw_game_over(&self, game: &Game, t: f32, l: &Layout) {
         let a = ((t - 0.6) / 0.35).clamp(0.0, 1.0);
         if a <= 0.0 {
             return;
         }
+        let c = l.cell;
         self.cover_hold(l, 0.88 * a);
         let cx = l.board.x + l.w / 2.0;
-        let cy = l.board.y + l.h * 0.36;
         self.text_centered(
             "Bay full",
             cx,
-            cy,
+            l.board.y + c * 2.6,
             l.t36(),
             1.0,
             Weight::Bold,
             alpha(CHALK, a),
         );
-        self.text_centered(
+
+        // The slip slides up into place as it fades in.
+        let rise = (1.0 - a).powi(2) * c * 1.5;
+        let (x, w) = (l.board.x + c * 1.0, l.w - c * 2.0);
+        let top = l.board.y + c * 4.4 + rise;
+        let h = c * 9.0;
+        let ink = alpha(INK, a);
+        let soft = alpha(INK, 0.65 * a);
+        draw_rectangle(x + c * 0.15, top + c * 0.2, w, h, alpha(BLACK, 0.3 * a));
+        draw_rectangle(x, top, w, h, alpha(CHALK, a));
+        // Punched holes along the top edge, like a form torn off a pad.
+        let mut hx = x + c * 0.5;
+        while hx < x + w - c * 0.3 {
+            draw_circle(hx, top + c * 0.3, c * 0.07, alpha(HULL, a));
+            hx += c * 0.6;
+        }
+
+        let pad = c * 0.5;
+        let (lx, rx) = (x + pad, x + w - pad);
+        let mut y = top + c * 1.25;
+        self.text("Manifest", lx, y, l.t12(), Weight::Regular, soft);
+        y += c * 0.35;
+        dashed_line(vec2(lx, y), vec2(rx, y), 1.0, c * 0.12, soft);
+
+        y += l.t36() * 1.05;
+        self.text(
             &group_digits(game.score as u64),
-            cx,
-            cy + l.cell * 1.6,
-            l.t48(),
-            1.0,
+            lx,
+            y,
+            l.t36(),
             Weight::Bold,
-            alpha(YELLOW, a),
+            ink,
         );
-        let best = if game.score > 0 && game.score >= game.high_score {
-            "New best score".to_string()
+        y += c * 0.75;
+        let new_best = game.score > 0 && game.score >= game.high_score;
+        if new_best {
+            let bw = self.text("New best score", lx, y, l.t12(), Weight::Bold, ink);
+            draw_rectangle(lx, y + c * 0.1, bw, (c * 0.08).max(2.0), alpha(YELLOW, a));
         } else {
-            format!("Best {}", group_digits(game.high_score as u64))
-        };
-        let small = alpha(CHALK, 0.8 * a);
-        self.text_centered(
-            &best,
-            cx,
-            cy + l.cell * 2.9,
-            l.t12(),
-            1.0,
-            Weight::Regular,
-            small,
-        );
-        let summary = format!("{} lines, level {}", game.lines, game.level);
-        self.text_centered(
-            &summary,
-            cx,
-            cy + l.cell * 3.5,
-            l.t12(),
-            1.0,
-            Weight::Regular,
-            small,
-        );
+            let best = format!("Best {}", group_digits(game.high_score as u64));
+            self.text(&best, lx, y, l.t12(), Weight::Regular, soft);
+        }
+
+        let st = game.stats;
+        let rows = [
+            ("Lines", game.lines.to_string()),
+            ("Level", game.level.to_string()),
+            ("Pieces", st.pieces.to_string()),
+            ("Quads", st.quads.to_string()),
+            ("Best combo", st.best_combo.to_string()),
+            ("Time", format_time(st.time)),
+        ];
+        y += c * 1.15;
+        for (label, value) in rows {
+            let lw = self.text(label, lx, y, l.t12(), Weight::Regular, soft);
+            let vw = self.measure(&value, l.t12(), Weight::Bold).width;
+            self.text(&value, rx - vw, y, l.t12(), Weight::Bold, ink);
+            // Dotted leader between label and value.
+            let (d0, d1) = (lx + lw + c * 0.2, rx - vw - c * 0.2);
+            let mut dx = d0;
+            while dx < d1 {
+                draw_circle(dx, y - c * 0.06, (c * 0.025).max(0.8), alpha(INK, 0.4 * a));
+                dx += c * 0.18;
+            }
+            y += c * 0.68;
+        }
+
         self.centered_key_lines(
             &[("R", "Play again"), ("Q", "Quit")],
-            cy + l.cell * 5.0,
+            top + h + c * 1.2,
             a,
             l,
         );
     }
+
+    // ---------- title screen ----------
+
+    /// The crane lowers the name, painted on a container, into the empty hold.
+    fn draw_title(&self, game: &Game, fx: &Fx, t: f32, muted: bool, music_on: bool, l: &Layout) {
+        let c = l.cell;
+        self.draw_quay(l);
+        self.draw_gantry_legs(l);
+        self.draw_hold_interior(l);
+        self.draw_rim(game, fx, l);
+
+        // Descent: ease out so it slows as it's set down.
+        let p = (t / TITLE_LAND).clamp(0.0, 1.0);
+        let ease = 1.0 - (1.0 - p).powi(3);
+        let (w, h) = (c * TITLE_WIDTH, c * TITLE_HEIGHT);
+        let start_top = l.beam_y + l.beam_h + c * 0.75;
+        let rest_top = l.board.y + (VISIBLE_HEIGHT as f32 - TITLE_HEIGHT) * c;
+        let top = start_top + (rest_top - start_top) * ease;
+        let cx = l.board.x + l.w / 2.0;
+        self.logo_container(cx - w / 2.0, top, w, h, l);
+        self.draw_rig(cx, cx, top - c * 0.16, w / 2.0 - c * 0.3, l);
+        self.draw_dust(fx, l);
+
+        // Once it's down, say how to start.
+        let a = ((t - TITLE_LAND - 0.15) / 0.4).clamp(0.0, 1.0);
+        if a > 0.0 {
+            let y = l.board.y + c * 9.0;
+            self.centered_key_lines(&[("Enter", "Start")], y, a, l);
+            if game.high_score > 0 {
+                let best = format!("Best {}", group_digits(game.high_score as u64));
+                self.text_centered(
+                    &best,
+                    cx,
+                    y + c * 1.1,
+                    l.t12(),
+                    1.0,
+                    Weight::Regular,
+                    alpha(CHALK, 0.75 * a),
+                );
+            }
+        }
+
+        self.draw_left_column(game, muted, music_on, true, l);
+    }
+
+    /// A 40 ft container seen from the side, with the game's name painted on it.
+    fn logo_container(&self, x: f32, y: f32, w: f32, h: f32, l: &Layout) {
+        let c = l.cell;
+        let body = livery(Kind::I);
+        draw_rectangle(x, y, w, h, body);
+        // Corrugated side panels.
+        let rib = c * 0.28;
+        let mut rx = x + c * 0.3;
+        while rx < x + w - c * 0.35 {
+            draw_rectangle(rx, y + h * 0.1, rib * 0.45, h * 0.8, mix(body, WHITE, 0.12));
+            draw_rectangle(
+                rx + rib * 0.45,
+                y + h * 0.1,
+                rib * 0.12,
+                h * 0.8,
+                mix(body, BLACK, 0.25),
+            );
+            rx += rib;
+        }
+        // Rails, posts and corner castings.
+        draw_rectangle(x, y, w, h * 0.1, mix(body, WHITE, 0.2));
+        draw_rectangle(x, y + h * 0.9, w, h * 0.1, mix(body, BLACK, 0.35));
+        for px in [x, x + w - c * 0.3] {
+            draw_rectangle(px, y, c * 0.3, h, mix(body, BLACK, 0.25));
+        }
+        let cc = c * 0.3;
+        for (ccx, ccy) in [
+            (x, y),
+            (x + w - cc, y),
+            (x, y + h - cc),
+            (x + w - cc, y + h - cc),
+        ] {
+            draw_rectangle(ccx, ccy, cc, cc, mix(body, BLACK, 0.55));
+        }
+        draw_rectangle_lines(x, y, w, h, 1.5, mix(body, BLACK, 0.65));
+
+        // The name, painted large, plus the owner code real containers carry.
+        let mut size = l.t48();
+        let tw = self.measure("Stackfall", size, Weight::Bold).width;
+        if tw > w * 0.78 {
+            size *= w * 0.78 / tw;
+        }
+        self.text_centered(
+            "Stackfall",
+            x + w / 2.0,
+            y + h * 0.6,
+            size,
+            1.0,
+            Weight::Bold,
+            CHALK,
+        );
+        let code = "SFLU 261129 0";
+        let cw = self.measure(code, l.t12() * 0.85, Weight::Bold).width;
+        self.text(
+            code,
+            x + w - c * 0.5 - cw,
+            y + h * 0.1 + l.t12(),
+            l.t12() * 0.85,
+            Weight::Bold,
+            alpha(CHALK, 0.8),
+        );
+    }
+}
+
+/// "75.4" seconds → "1:15"
+fn format_time(seconds: f32) -> String {
+    let s = seconds.max(0.0) as u32;
+    format!("{}:{:02}", s / 60, s % 60)
 }
 
 /// 0 when the stack is low, rising to 1 when it's within four rows of the top.
@@ -1094,7 +1281,15 @@ fn dashed_rect(x: f32, y: f32, w: f32, h: f32, th: f32, dash: f32, color: Color)
 
 #[cfg(test)]
 mod tests {
-    use super::group_digits;
+    use super::{format_time, group_digits};
+
+    #[test]
+    fn formats_play_time() {
+        assert_eq!(format_time(0.0), "0:00");
+        assert_eq!(format_time(9.9), "0:09");
+        assert_eq!(format_time(75.4), "1:15");
+        assert_eq!(format_time(3600.0), "60:00");
+    }
 
     #[test]
     fn groups_thousands_with_spaces() {

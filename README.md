@@ -25,6 +25,9 @@ GPU-drawn graphics and modern movement rules.
   - Music: an original sea-shanty loop in 6/8, about 29 s long, in four layers:
     tuba and accordion oom-pah, harbour bells with the odd gull, dock percussion, and a tin whistle on the tune.
     The layers build up as you level, duck while paused and fade out at game over.
+- A title screen where the crane lowers the game's name, painted on a container, into the hold
+- A results slip at game over, laid out like a manifest: score, best, lines, level, pieces, quads,
+  best combo and time played
 - Pause, restart, mute, persistent high score
 - Resizable window
 
@@ -51,6 +54,7 @@ Text uses Nimbus Sans Narrow from the URW base35 fonts when they're installed, f
 | M | Mute / unmute all sound |
 | N | Music on / off |
 | R | Restart (paused or game over) |
+| Enter or Space | Start (title screen) |
 | Q | Quit |
 
 ## High score

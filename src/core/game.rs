@@ -92,6 +92,19 @@ impl Active {
     }
 }
 
+/// Per-run statistics for the results card.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Stats {
+    /// Seconds of actual play (paused time and the game-over screen don't count).
+    pub time: f32,
+    /// Pieces locked into the stack.
+    pub pieces: u32,
+    /// 4-line clears.
+    pub quads: u32,
+    /// Longest combo, as displayed (a chain of N clears shows as combo N-1).
+    pub best_combo: u32,
+}
+
 pub struct Game {
     pub board: Board,
     bag: Bag,
@@ -109,6 +122,7 @@ pub struct Game {
     pub phase: Phase,
     pub paused: bool,
     pub pending_rows: Vec<usize>,
+    pub stats: Stats,
     gravity_acc: f32,
     lock_timer: f32,
     lock_resets: u32,
@@ -141,6 +155,7 @@ impl Game {
             phase: Phase::Playing,
             paused: false,
             pending_rows: Vec::new(),
+            stats: Stats::default(),
             gravity_acc: 0.0,
             lock_timer: 0.0,
             lock_resets: 0,
@@ -168,6 +183,7 @@ impl Game {
         self.phase = Phase::Playing;
         self.paused = false;
         self.pending_rows.clear();
+        self.stats = Stats::default();
         self.spawn(first);
     }
 
@@ -228,6 +244,7 @@ impl Game {
                 self.phase = Phase::GameOver(t + dt);
             }
             Phase::Clearing(t) => {
+                self.stats.time += dt;
                 let t = t + dt;
                 if t >= CLEAR_DURATION {
                     self.finish_line_clear();
@@ -235,7 +252,10 @@ impl Game {
                     self.phase = Phase::Clearing(t);
                 }
             }
-            Phase::Playing => self.update_playing(dt, input),
+            Phase::Playing => {
+                self.stats.time += dt;
+                self.update_playing(dt, input);
+            }
         }
     }
 
@@ -408,6 +428,7 @@ impl Game {
             cells: a.cells(),
         });
         self.hold_used = false;
+        self.stats.pieces += 1;
 
         // Lock-out: the whole piece is above the visible field.
         if a.cells().iter().all(|&(_, y)| y < HIDDEN_ROWS as i32) {
@@ -459,6 +480,10 @@ impl Game {
             points += COMBO_BONUS_PER_CHAIN * (self.combo - 1) * self.level;
         }
         self.back_to_back = is_quad;
+        if is_quad {
+            self.stats.quads += 1;
+        }
+        self.stats.best_combo = self.stats.best_combo.max(self.combo - 1);
 
         self.score += points;
         self.update_high_score();
@@ -817,5 +842,37 @@ mod tests {
             }
         }
         assert!(locked, "piece should lock once the reset budget runs out");
+    }
+
+    #[test]
+    fn stats_track_the_run_and_reset_on_restart() {
+        let mut g = game();
+        step(&mut g, 0.3, &[]);
+        step(&mut g, 0.0, &[Action::TogglePause]);
+        step(&mut g, 5.0, &[]); // paused time doesn't count
+        step(&mut g, 0.0, &[Action::TogglePause]);
+        assert!((g.stats.time - 0.3).abs() < 1e-4);
+
+        // Quad, then a chained single: 2 pieces, 1 quad, best combo 1.
+        fill_bottom_except(&mut g, 4, 0);
+        drop_vertical_i(&mut g, 0);
+        finish_clear(&mut g);
+        fill_bottom_except(&mut g, 1, 9);
+        drop_vertical_i(&mut g, 9);
+        finish_clear(&mut g);
+        assert_eq!(g.stats.pieces, 2);
+        assert_eq!(g.stats.quads, 1);
+        assert_eq!(g.stats.best_combo, 1);
+
+        // A non-clearing lock ends the chain but keeps the best.
+        set_active(&mut g, Kind::O, 0, 3, 5);
+        step(&mut g, 0.0, &[Action::HardDrop]);
+        assert_eq!(g.combo, 0);
+        assert_eq!(g.stats.best_combo, 1);
+        assert_eq!(g.stats.pieces, 3);
+
+        step(&mut g, 0.0, &[Action::TogglePause]);
+        step(&mut g, 0.0, &[Action::Restart]);
+        assert_eq!(g.stats, Stats::default());
     }
 }

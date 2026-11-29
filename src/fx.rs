@@ -109,6 +109,17 @@ impl Fx {
         }
     }
 
+    /// The title container touching down: dust along its bottom edge and a small jolt.
+    /// Coordinates are in cells relative to the top-left of the visible hold.
+    pub fn title_landing(&mut self, x0: f32, x1: f32, y: f32) {
+        let mut x = x0 + 0.3;
+        while x < x1 {
+            self.puff(vec2(x, y), 2, 3.5);
+            x += 0.9;
+        }
+        self.add_trauma(0.3);
+    }
+
     pub fn handle(&mut self, event: &Event, game: &Game) {
         let hidden = HIDDEN_ROWS as f32;
         match event {

@@ -60,6 +60,11 @@ rather than in boxes. Hold and next slots are marked by painted corner ticks, li
   - Hard drops kick up concrete dust.
   - Locks flash a brief chalk outline.
   - There are no ambient particles, stars or glow.
+- **The title screen is the one choreographed moment.** The crane lowers the name, painted on a 40 ft container
+  with a real-looking owner code, down to the floor of the empty hold. It lands with a thud and dust, then the start prompt fades in.
+  Reduced motion skips straight to the landed state.
+- **The results slip is a manifest,** a punched form torn off a pad. Rows have dotted leaders between label and value.
+  The stats are score, best, lines, level, pieces, quads, best combo and play time.
 - **Plain copy.** "Bay full", "Press R to play again". Callouts read "Quad" and "Combo x2".
 - `STACKFALL_REDUCED_MOTION=1` turns off screen shake and motion smoothing.
 
