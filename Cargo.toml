@@ -2,7 +2,7 @@
 name = "stackfall"
 version = "0.1.0"
 edition = "2021"
-description = "A neon falling-block puzzle game (Rust rewrite of tetris-cpp)"
+description = "A container-yard falling-block puzzle game (Rust rewrite of tetris-cpp)"
 license = "MIT"
 
 [dependencies]
