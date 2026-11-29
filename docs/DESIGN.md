@@ -63,6 +63,17 @@ rather than in boxes. Hold and next slots are marked by painted corner ticks, li
 - **Plain copy.** "Bay full", "Press R to play again". Callouts read "Quad" and "Combo x2".
 - `STACKFALL_REDUCED_MOTION=1` turns off screen shake and motion smoothing.
 
+## Sound
+The soundtrack belongs to the same quay.
+- **Music:** a sea shanty in a lilting 6/8.
+  - Tuba and a musette-tuned accordion play oom-pah-pah. The three slightly detuned reeds give it a warm wobble.
+  - Bells and the odd gull sit on top.
+  - The percussion is made of dock sounds: container thuds, steel clanks and chain shakers.
+  - A tin whistle carries an original tune.
+  - A ship sounds its horn in the distance when the bridge section starts.
+- **Effects** are the yard's machinery: trolley and winch ratchets, the crane motor, containers clanking down,
+  ship's bells for clears, a horn for a quad, a steam whistle for level-ups and a foghorn when the bay is full.
+
 ## Rejected
 - Dusk harbour on a near-black background with a yellow accent. That's the dark-plus-single-accent default.
 - Rounded glass panels for the HUD (the "card kit"), all-caps labels, and middle-dot key hints.
