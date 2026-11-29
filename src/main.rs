@@ -16,13 +16,27 @@ use crate::audio::Audio;
 use crate::core::{Event, Game};
 use crate::fx::Fx;
 use crate::input::Controls;
-use crate::render::Renderer;
+use crate::render::{Fonts, Renderer};
 
-const FONT_PATHS: &[&str] = &[
+/// Nimbus Sans Narrow is the condensed grotesque the design calls for (see docs/DESIGN.md);
+/// Liberation Sans is the fallback, then macroquad's built-in font.
+const BOLD_FONTS: &[&str] = &[
+    "/usr/share/fonts/urw-fonts/NimbusSansNarrow-Bold.ttf",
+    "/usr/share/fonts/urw-base35/NimbusSansNarrow-Bold.otf",
+    "/usr/share/fonts/opentype/urw-base35/NimbusSansNarrow-Bold.otf",
     "/usr/share/fonts/liberation-fonts/LiberationSans-Bold.ttf",
     "/usr/share/fonts/truetype/liberation/LiberationSans-Bold.ttf",
     "/usr/share/fonts/liberation/LiberationSans-Bold.ttf",
     "/usr/share/fonts/TTF/LiberationSans-Bold.ttf",
+];
+const REGULAR_FONTS: &[&str] = &[
+    "/usr/share/fonts/urw-fonts/NimbusSansNarrow-Regular.ttf",
+    "/usr/share/fonts/urw-base35/NimbusSansNarrow-Regular.otf",
+    "/usr/share/fonts/opentype/urw-base35/NimbusSansNarrow-Regular.otf",
+    "/usr/share/fonts/liberation-fonts/LiberationSans-Regular.ttf",
+    "/usr/share/fonts/truetype/liberation/LiberationSans-Regular.ttf",
+    "/usr/share/fonts/liberation/LiberationSans-Regular.ttf",
+    "/usr/share/fonts/TTF/LiberationSans-Regular.ttf",
 ];
 
 fn window_conf() -> Conf {
@@ -41,11 +55,11 @@ fn window_conf() -> Conf {
     }
 }
 
-fn load_font() -> Option<Font> {
-    FONT_PATHS
+fn load_font(paths: &[&str]) -> Option<Font> {
+    paths
         .iter()
-        .find_map(|p| std::fs::read(p).ok())
-        .and_then(|bytes| load_ttf_font_from_bytes(&bytes).ok())
+        .filter_map(|p| std::fs::read(p).ok())
+        .find_map(|bytes| load_ttf_font_from_bytes(&bytes).ok())
 }
 
 fn time_seed() -> u64 {
@@ -60,12 +74,16 @@ async fn main() {
     let seed = time_seed();
     macroquad::rand::srand(seed);
 
-    let renderer = Renderer::new(load_font());
+    let renderer = Renderer::new(Fonts {
+        bold: load_font(BOLD_FONTS),
+        regular: load_font(REGULAR_FONTS),
+    });
     let mut audio = Audio::load().await;
     let mut saved_high = highscore::load();
     let mut game = Game::new(seed, saved_high);
     let mut controls = Controls::default();
-    let mut fx = Fx::new();
+    let reduced_motion = std::env::var_os("STACKFALL_REDUCED_MOTION").is_some_and(|v| v != "0");
+    let mut fx = Fx::new(reduced_motion);
     fx.handle(&Event::Restarted, &game);
 
     // Let us save the high score when the window is closed.
@@ -107,7 +125,6 @@ async fn main() {
         }
         fx.update(dt, &game);
 
-        clear_background(BLACK);
         renderer.draw(&game, &fx, audio.muted, audio.music_on);
         next_frame().await;
     }
