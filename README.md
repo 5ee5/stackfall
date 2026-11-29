@@ -18,10 +18,13 @@ GPU-drawn graphics and modern movement rules.
   500 ms lock delay (15 resets), DAS 170 ms / ARR 50 ms
 - Same scoring as the C++ version: 100/300/500/800 × level, +50% for back-to-back quads,
   a combo bonus of 50 × chain × level, and +2 per hard-dropped cell
-- Sound effects synthesized in code at startup (no audio files): move ticks, rotate, hold,
-  lock and hard-drop thuds, line-clear chimes, rising combo pings, level-up and game-over jingles
-- Original synthwave soundtrack, also generated in code: a 16-bar loop in four layers
-  (pads and bass, arpeggio, drums, lead) that build up as you level, duck while paused and fade out at game over
+- Dockside sound, all synthesized in code at startup (no audio files):
+  - Effects: ratchet ticks when moving and rotating, a crane whir on hold, container clanks
+    and chain rattles on locks and hard drops, and ship's-bell dings per cleared line.
+    A 4-line clear gets a ship's-horn toot. Level-ups get a steam whistle, and game over gets a foghorn.
+  - Music: an original sea-shanty loop in 6/8, about 29 s long, in four layers:
+    tuba and accordion oom-pah, harbour bells with the odd gull, dock percussion, and a tin whistle on the tune.
+    The layers build up as you level, duck while paused and fade out at game over.
 - Pause, restart, mute, persistent high score
 - Resizable window
 
