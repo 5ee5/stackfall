@@ -47,6 +47,26 @@ rather than in boxes. Hold and next slots are marked by painted corner ticks, li
  [Space] drop║  ┗━━━━━━━━━━━━━━┛  ║   Level 4   Lines 31
 ```
 
+**Upright layout:** on a screen clearly taller than wide (a phone held upright, or a tall window),
+the side columns move into a strip above the hold, between the gantry legs. A bar holds the score
+with the best under it, then level, lines and any live chain, and leaves its right end for the touch
+pause button. Under it are the hold slot, the next slot, and the rest of the queue in a two-by-two
+block. The beam and the hold keep their shape below, sized so the hold fills the height. On the title
+screen the help moves into the hold, under the start line.
+
+```
+ Score         Level Lines        [ ‖ ]
+ 48 210        4     31
+ Best 52 900
+ Hold        Next
+ ⌜  ▣▣  ⌝   ⌜ ▣▣▣▣ ⌝   ▣▣  ▣
+ ⌞      ⌟   ⌞      ⌟   ▣▣ ▣▣▣
+ ════════[trolley]══════════
+ ║ ┏━━━━╱╱╱╱╱╱━━━━┓ ║
+ ║ ┃    ┌┴┐       ┃ ║
+ ║ ┃    ▣▣▣       ┃ ║
+```
+
 ## Principles
 - **The one bold element is the crane and the containers.** The crane's trolley follows the piece,
   and its cables and spreader hold the piece, so it's always clear what you're steering.
