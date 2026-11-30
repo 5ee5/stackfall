@@ -17,8 +17,8 @@ GPU-drawn graphics and modern movement rules.
   when the system's "Remove animations" is on.
 - SRS rotation with wall kicks (both directions), 7-bag randomizer,
   500 ms lock delay (15 resets), DAS 170 ms / ARR 50 ms
-- Same scoring as the C++ version: 100/300/500/800 × level, +50% for back-to-back quads,
-  a combo bonus of 50 × chain × level, and +2 per hard-dropped cell
+- Scoring: 100/300/500/800 × level, +50% for back-to-back quads,
+  a combo bonus of 50 × chain × level, +1 per soft-dropped cell and +2 per hard-dropped cell
 - Dockside sound, all synthesized in code at startup (no audio files):
   - Effects: ratchet ticks when moving and rotating, a crane whir on hold, container clanks
     and chain rattles on locks and hard drops, and ship's-bell dings per cleared line.

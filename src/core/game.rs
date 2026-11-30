@@ -13,6 +13,8 @@ pub const CLEAR_DURATION: f32 = 0.2;
 pub const LOCK_DELAY: f32 = 0.5;
 pub const MAX_LOCK_RESETS: u32 = 15;
 pub const SOFT_DROP_FACTOR: f32 = 20.0;
+/// Points for each row a piece falls while soft-dropping (hard drop gives 2).
+const SOFT_DROP_POINTS_PER_CELL: u32 = 1;
 pub const NEXT_PREVIEWS: usize = 5;
 const SPAWN_X: i32 = WIDTH as i32 / 2 - 2;
 
@@ -294,6 +296,10 @@ impl Game {
             self.gravity_acc -= interval;
             self.active.y += 1;
             self.note_descent();
+            if input.soft_drop {
+                self.score += SOFT_DROP_POINTS_PER_CELL;
+                self.update_high_score();
+            }
         }
 
         // Lock delay. The timer only runs while grounded and is only reset by a manipulation
@@ -823,6 +829,28 @@ mod tests {
             "moved {} rows in one frame",
             g.active.y - y
         );
+    }
+
+    #[test]
+    fn soft_drop_scores_one_per_cell() {
+        let mut g = game();
+        let soft = Input {
+            actions: vec![],
+            soft_drop: true,
+        };
+        let y = g.active.y;
+        // Soft-drop interval at level 1 is 0.7 / 20 = 0.035s; take a few steps short of the floor.
+        for _ in 0..5 {
+            g.update(0.035, &soft);
+        }
+        let fallen = (g.active.y - y) as u32;
+        assert!(fallen > 0);
+        assert_eq!(g.score, fallen);
+
+        // Normal gravity scores nothing.
+        let before = g.score;
+        step(&mut g, 0.7, &[]);
+        assert_eq!(g.score, before);
     }
 
     #[test]
