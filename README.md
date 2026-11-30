@@ -123,7 +123,7 @@ On a phone one finger steers. Gestures work anywhere on the screen.
 | Tap the left half | Rotate counter-clockwise |
 | Drag down and hold | Soft drop |
 | Flick down | Hard drop |
-| Flick up | Hold |
+| Flick up | Hold, or swap the held piece back in (once per piece) |
 | Pause button (top right) or Back | Pause |
 | Tap | Start (title screen) |
 

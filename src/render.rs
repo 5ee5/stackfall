@@ -937,7 +937,20 @@ impl Renderer {
             } else {
                 (livery(k), 1.0)
             };
-            self.draw_piece_in(k, center, c * 0.8, color, opacity);
+            // The piece sits a little high, so a line under it can say how to swap it back,
+            // or that a swap waits until the piece in play lands (one swap per piece).
+            let piece_at = vec2(center.x, slot_y + slot_h * 0.42);
+            self.draw_piece_in(k, piece_at, c * 0.7, color, opacity);
+            let hint = if game.hold_used {
+                "Swap after landing"
+            } else if platform::is_touch_device() {
+                "Flick up to swap"
+            } else {
+                "C to swap"
+            };
+            // Between the bottom corner ticks.
+            let hint_at = vec2(center.x, slot_y + slot_h - c * 0.38);
+            self.text_fitted(hint, hint_at, w - c * 1.2, l.t12(), alpha(INK, 0.6));
         } else {
             let hint = if platform::is_touch_device() {
                 "Flick up to hold"
