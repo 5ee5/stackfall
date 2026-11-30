@@ -41,6 +41,58 @@ Needs a Rust toolchain, OpenGL and X11 (it falls back to Wayland), and ALSA for 
 Text uses TeX Gyre Heros Condensed, URW's Nimbus Sans Narrow design, which is built into the game
 (see [`assets/fonts/README.md`](assets/fonts/README.md)).
 
+## Android
+
+Stackfall builds into an APK with [cargo-quad-apk](https://github.com/not-fl3/cargo-quad-apk).
+The settings are in `[package.metadata.android]` in `Cargo.toml`: the package is
+`rust.stackfall`, it targets Android SDK 31, runs fullscreen in portrait, and builds
+for 32- and 64-bit ARM. Build it in Docker, which has the SDK and NDK:
+
+```bash
+./android/build-apk.sh
+```
+
+The script builds `android/Dockerfile` first. That file is the `notfl3/cargo-apk`
+image with current Rust and cargo-quad-apk from its GitHub master, because the
+image's own Rust 1.79 and cargo-quad-apk 0.1.4 can't build Stackfall. The first run
+downloads the image (several GB) and compiles everything; later runs are quick.
+The script also keeps the debug signing key in `~/.config/stackfall-android` (set
+`STACKFALL_ANDROID_KEYS` to move it) and gives the build files back to your user.
+
+The APK lands in `target/android-artifacts/release/apk/`. With USB debugging on,
+install or update it and read its log:
+
+```bash
+adb install -r target/android-artifacts/release/apk/stackfall.apk
+adb logcat --pid=$(adb shell pidof -s rust.stackfall)
+```
+
+### Signing
+
+By default the APK is signed with the debug key the script keeps. That's fine for
+your own phone but not for sharing or Google Play. To sign with your own key, make
+a keystore once and keep it safe:
+
+```bash
+keytool -v -genkey -keystore stackfall.keystore -alias stackfall -keyalg RSA -validity 10000
+```
+
+Then build unsigned and sign it. `zipalign` and `apksigner` come with the Android
+build tools, and are also in the image under `/opt/android-sdk-linux/build-tools/`.
+
+```bash
+./android/build-apk.sh --nosign
+zipalign -f -p 4 target/android-artifacts/release/apk/stackfall.apk stackfall-aligned.apk
+apksigner sign --ks stackfall.keystore --ks-key-alias stackfall stackfall-aligned.apk
+apksigner verify stackfall-aligned.apk
+```
+
+Android only installs an update over an app signed with the same key. Sign every
+release with the same keystore, and raise `version_code` in `Cargo.toml` each
+time. If the key is lost, players have to uninstall (which deletes their best
+score) to install a build signed with a new one. The same goes for switching
+between the debug key and your own.
+
 ## Controls
 
 | Key | Action |
@@ -60,8 +112,10 @@ Text uses TeX Gyre Heros Condensed, URW's Nimbus Sans Narrow design, which is bu
 
 ## High score
 
-Stored as a plain number in `$XDG_DATA_HOME/stackfall/highscore`
-(default `~/.local/share/stackfall/highscore`).
+Stored as a plain number in `$XDG_DATA_HOME/stackfall/highscore` (default
+`~/.local/share/stackfall/highscore`; `~/Library/Application Support/stackfall` on macOS,
+`%APPDATA%\stackfall` on Windows). On Android it's in the app's private storage, so
+uninstalling removes it.
 
 ## Project layout
 
@@ -74,6 +128,10 @@ Stored as a plain number in `$XDG_DATA_HOME/stackfall/highscore`
 - `src/music.rs`: procedural music: chord progression, melody and stem synthesis (unit tested)
 - `src/audio.rs`: maps game events to sound effects and mixes the music stems
 - `src/highscore.rs`: persistence
+- `src/platform.rs`: what differs between desktop and Android (save folder, reduced motion)
+- `assets/fonts/`: the bundled TeX Gyre Heros Condensed font and its license
+- `android/`: the launcher icon (`icon.svg`, rendered into `res/`), the build image
+  (`Dockerfile`) and `build-apk.sh`
 
 ## License
 
