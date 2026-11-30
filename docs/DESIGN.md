@@ -1,7 +1,8 @@
 # Stackfall visual design
 
 ## Brief
-Subject: stacking falling pieces until the space fills up. Audience: one desktop player.
+Subject: stacking falling pieces until the space fills up. Audience: one player, at a desktop or
+on a phone held upright.
 The design's main job is to keep the stack, the falling piece and its landing spot readable at a glance.
 Everything else stays secondary.
 
@@ -87,6 +88,11 @@ screen the help moves into the hold, under the start line.
 - **The results slip is a manifest,** a punched form torn off a pad. Rows have dotted leaders between label and value.
   The stats are score, best, lines, level, pieces, quads, best combo and play time.
 - **Plain copy.** "Bay full", "Press R to play again". Callouts read "Quad" and "Combo x2".
+- **Touch controls are yard paint.** On a phone the pause button is a yellow plate with ink bars, like
+  the gantry. The pause screen's Resume and the results slip's Play again are the same yellow plates;
+  the other pause buttons (Restart, Sound, Music) are chalk outlines on the hold's steel, so there's one
+  obvious way on. Every button is at least 48 dp tall. The key help becomes a list of gestures, and
+  "Press C to hold a piece" becomes "Flick up to hold".
 - `STACKFALL_REDUCED_MOTION=1` turns off screen shake and motion smoothing.
 
 ## Sound
