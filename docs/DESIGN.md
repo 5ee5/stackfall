@@ -1,7 +1,8 @@
 # Stackfall visual design
 
 ## Brief
-Subject: stacking falling pieces until the space fills up. Audience: one desktop player.
+Subject: stacking falling pieces until the space fills up. Audience: one player, at a desktop or
+on a phone held upright.
 The design's main job is to keep the stack, the falling piece and its landing spot readable at a glance.
 Everything else stays secondary.
 
@@ -25,7 +26,8 @@ green `#4A9A5E`, teal `#2B8A88`, silver `#8A939A`, orange `#E0702A`.
 Each is at least 3:1 against hull steel, the WCAG non-text contrast floor, because the stack has to
 read at a glance. On concrete they only reach about 2 to 2.5:1, so every container also gets a dark edge.
 
-**Type:** Nimbus Sans Narrow, the condensed grotesque used for container markings.
+**Type:** Nimbus Sans Narrow, the condensed grotesque used for container markings. It's built in as
+TeX Gyre Heros Condensed, the same URW design under a license that allows bundling.
 Bold is for numbers, the title and callouts. Regular is for labels and key help.
 The scale follows Bringhurst's classic steps (12 / 18 / 24 / 36 / 48), relative to the cell size.
 Labels are in sentence case.
@@ -44,6 +46,26 @@ rather than in boxes. Hold and next slots are marked by painted corner ticks, li
              ║  ┃ ▣▣ ▣▣▣▣▣▣▣▣  ┃  ║   Score
  [←][→] move ║  ┃▣▣▣▣▣▣▣▣ ▣▣▣  ┃  ║   48 210
  [Space] drop║  ┗━━━━━━━━━━━━━━┛  ║   Level 4   Lines 31
+```
+
+**Upright layout:** on a screen clearly taller than wide (a phone held upright, or a tall window),
+the side columns move into a strip above the hold, between the gantry legs. A bar holds the score
+with the best under it, then level, lines and any live chain, and leaves its right end for the touch
+pause button. Under it are the hold slot, the next slot, and the rest of the queue in a two-by-two
+block. The beam and the hold keep their shape below, sized so the hold fills the height. On the title
+screen the help moves into the hold, under the start line.
+
+```
+ Score         Level Lines        [ ‖ ]
+ 48 210        4     31
+ Best 52 900
+ Hold        Next
+ ⌜  ▣▣  ⌝   ⌜ ▣▣▣▣ ⌝   ▣▣  ▣
+ ⌞      ⌟   ⌞      ⌟   ▣▣ ▣▣▣
+ ════════[trolley]══════════
+ ║ ┏━━━━╱╱╱╱╱╱━━━━┓ ║
+ ║ ┃    ┌┴┐       ┃ ║
+ ║ ┃    ▣▣▣       ┃ ║
 ```
 
 ## Principles
@@ -66,6 +88,11 @@ rather than in boxes. Hold and next slots are marked by painted corner ticks, li
 - **The results slip is a manifest,** a punched form torn off a pad. Rows have dotted leaders between label and value.
   The stats are score, best, lines, level, pieces, quads, best combo and play time.
 - **Plain copy.** "Bay full", "Press R to play again". Callouts read "Quad" and "Combo x2".
+- **Touch controls are yard paint.** On a phone the pause button is a yellow plate with ink bars, like
+  the gantry. The pause screen's Resume and the results slip's Play again are the same yellow plates;
+  the other pause buttons (Restart, Sound, Music) are chalk outlines on the hold's steel, so there's one
+  obvious way on. Every button is at least 48 dp tall. The key help becomes a list of gestures, and
+  "Press C to hold a piece" becomes "Flick up to hold".
 - `STACKFALL_REDUCED_MOTION=1` turns off screen shake and motion smoothing.
 
 ## Sound

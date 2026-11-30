@@ -1,13 +1,12 @@
-//! High-score persistence: a plain integer in a text file (same format as tetris-cpp's `.highscore`).
+//! High-score persistence: a plain integer in a text file (same format as tetris-cpp's `.highscore`),
+//! in the folder `platform::data_dir` gives.
 
 use std::path::PathBuf;
 
+use crate::platform;
+
 fn path() -> Option<PathBuf> {
-    let base = std::env::var_os("XDG_DATA_HOME")
-        .map(PathBuf::from)
-        .filter(|p| p.is_absolute())
-        .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".local/share")))?;
-    Some(base.join("stackfall").join("highscore"))
+    platform::data_dir().map(|dir| dir.join("highscore"))
 }
 
 pub fn load() -> u32 {
