@@ -6,6 +6,7 @@ mod fx;
 mod highscore;
 mod input;
 mod music;
+mod platform;
 mod render;
 mod synth;
 
@@ -82,7 +83,10 @@ async fn main() {
     let mut saved_high = highscore::load();
     let mut game = Game::new(seed, saved_high);
     let mut controls = Controls::default();
-    let reduced_motion = std::env::var_os("STACKFALL_REDUCED_MOTION").is_some_and(|v| v != "0");
+    let reduced_motion = match std::env::var_os("STACKFALL_REDUCED_MOTION") {
+        Some(v) => v != "0",
+        None => platform::reduced_motion_default(),
+    };
     let mut fx = Fx::new(reduced_motion);
     fx.handle(&Event::Restarted, &game);
     // The title screen's clock; `None` once a game is under way.
