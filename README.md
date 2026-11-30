@@ -13,7 +13,8 @@ GPU-drawn graphics and modern movement rules.
 - A hazard band on the hold's rim warns as the stack nears the top. Cleared rows slide out of the hold,
   hard drops kick up dust, and 4-line clears shake the screen.
 - Score popups, a smooth score counter and short callouts ("Quad", "Combo x2", "Level 3")
-- `STACKFALL_REDUCED_MOTION=1` turns off screen shake and motion smoothing
+- `STACKFALL_REDUCED_MOTION=1` turns off screen shake and motion smoothing. On Android it starts on
+  when the system's "Remove animations" is on.
 - SRS rotation with wall kicks (both directions), 7-bag randomizer,
   500 ms lock delay (15 resets), DAS 170 ms / ARR 50 ms
 - Same scoring as the C++ version: 100/300/500/800 × level, +50% for back-to-back quads,
@@ -29,7 +30,8 @@ GPU-drawn graphics and modern movement rules.
 - A results slip at game over, laid out like a manifest: score, best, lines, level, pieces, quads,
   best combo and time played
 - Pause, restart, mute, persistent high score
-- Resizable window
+- Resizable window. On a screen clearly taller than wide, the side columns move into a strip above the hold.
+- Plays on Android phones, held upright, with touch controls (see [Android](#android))
 
 ## Build and run
 
@@ -110,6 +112,27 @@ between the debug key and your own.
 | Enter or Space | Start (title screen) |
 | Q | Quit |
 
+### Touch
+
+On a phone one finger steers. Gestures work anywhere on the screen.
+
+| Gesture | Action |
+| --- | --- |
+| Drag sideways | Move: the piece follows the finger, a column per cell travelled |
+| Tap the right half | Rotate clockwise |
+| Tap the left half | Rotate counter-clockwise |
+| Drag down and hold | Soft drop |
+| Flick down | Hard drop |
+| Flick up | Hold |
+| Pause button (top right) or Back | Pause |
+| Tap | Start (title screen) |
+
+A flick is fast: 48 dp within a tenth of a second. A slow drag down only soft-drops. After a flick
+the finger does nothing more until it lifts, so the rest of the motion doesn't push the next piece.
+The pause screen has Resume, Restart, Sound and Music buttons, and the results slip has Play again.
+Back pauses and resumes a game, goes from the results to the title screen, and from the title screen
+sends the app to the background. Switching away from the app pauses the game.
+
 ## High score
 
 Stored as a plain number in `$XDG_DATA_HOME/stackfall/highscore` (default
@@ -121,7 +144,8 @@ uninstalling removes it.
 
 - `src/core/`: game logic with no graphics dependency (board, pieces and SRS kicks, 7-bag, rules and scoring).
   Unit tested with `cargo test`.
-- `src/input.rs`: keyboard mapping and DAS/ARR auto-repeat
+- `src/input/`: `keyboard.rs` maps keys with DAS/ARR auto-repeat, `touch.rs` turns touches into
+  gestures (unit tested), and `mod.rs` merges both into the game's input
 - `src/render.rs`: layout and all drawing
 - `src/fx.rs`: particles, screen shake, popups, trails and background
 - `src/synth.rs`: procedural sound-effect synthesis and WAV encoding (unit tested)
