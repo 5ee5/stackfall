@@ -81,6 +81,36 @@ pub fn touch_targets(game: &Game, title: bool) -> Targets {
     }
 }
 
+/// The pause screen's touch buttons, top to bottom.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PauseButton {
+    Resume,
+    Restart,
+    Sound,
+    Music,
+}
+
+impl PauseButton {
+    pub const ALL: [Self; 4] = [Self::Resume, Self::Restart, Self::Sound, Self::Music];
+}
+
+/// Where the pause screen's touch buttons are, for hit testing taps.
+pub fn pause_buttons() -> [(PauseButton, Rect); 4] {
+    let l = Layout::compute(Vec2::ZERO);
+    PauseButton::ALL.map(|b| (b, l.pause_menu_button(b as usize)))
+}
+
+/// Where the results slip's touch "Play again" button is, for hit testing taps.
+pub fn results_button() -> Rect {
+    Layout::compute(Vec2::ZERO).results_button()
+}
+
+/// Seconds into game over when the results slip and its button are fully in.
+pub const RESULTS_IN: f32 = 0.95;
+/// The results slip's top and height, in cells from the top of the hold.
+const SLIP_TOP: f32 = 4.4;
+const SLIP_H: f32 = 9.0;
+
 /// Seconds the title container takes to be lowered into the hold.
 pub const TITLE_LAND: f32 = 1.6;
 /// Width of the title container, in cells.
@@ -210,6 +240,30 @@ impl Layout {
             let side = c * 1.6;
             Rect::new(screen_width() - c * 0.5 - side, c * 0.5, side, side)
         }
+    }
+
+    /// A touch button on the pause screen, `i` from the top, under "Paused".
+    fn pause_menu_button(&self, i: usize) -> Rect {
+        let c = self.cell;
+        let (h, gap) = (c * 1.6, c * 0.45);
+        let top = self.board.y + self.h * 0.42 + c * 1.4;
+        Rect::new(
+            self.board.x + c,
+            top + i as f32 * (h + gap),
+            self.w - c * 2.0,
+            h,
+        )
+    }
+
+    /// The touch "Play again" button under the results slip, once it's in place.
+    fn results_button(&self) -> Rect {
+        let c = self.cell;
+        Rect::new(
+            self.board.x + c,
+            self.board.y + c * (SLIP_TOP + SLIP_H + 1.0),
+            self.w - c * 2.0,
+            c * 1.6,
+        )
     }
 
     /// Screen position of a board cell (board y includes the hidden rows).
@@ -360,7 +414,7 @@ impl Renderer {
         }
 
         if game.paused {
-            self.draw_pause(&l);
+            self.draw_pause(muted, music_on, &l);
         } else if let Phase::GameOver(t) = game.phase {
             self.draw_game_over(game, t, &l);
         }
@@ -1185,17 +1239,61 @@ impl Renderer {
         }
     }
 
-    fn draw_pause(&self, l: &Layout) {
+    fn draw_pause(&self, muted: bool, music_on: bool, l: &Layout) {
         self.cover_hold(l, 0.96);
         let cx = l.board.x + l.w / 2.0;
         let cy = l.board.y + l.h * 0.42;
         self.text_centered("Paused", cx, cy, l.t36(), 1.0, Weight::Bold, CHALK);
+        if platform::is_touch_device() {
+            for b in PauseButton::ALL {
+                let label = match b {
+                    PauseButton::Resume => "Resume",
+                    PauseButton::Restart => "Restart",
+                    PauseButton::Sound if muted => "Sound off",
+                    PauseButton::Sound => "Sound on",
+                    PauseButton::Music if music_on => "Music on",
+                    PauseButton::Music => "Music off",
+                };
+                let primary = b == PauseButton::Resume;
+                self.button(l.pause_menu_button(b as usize), label, primary, 1.0, l);
+            }
+            return;
+        }
         self.centered_key_lines(
             &[("P", "Resume"), ("R", "Restart"), ("Q", "Quit")],
             cy + l.cell * 1.6,
             1.0,
             l,
         );
+    }
+
+    /// A touch button inside the hold. The primary one is a yellow plate like the pause
+    /// button; the others are chalk outlines on the steel.
+    fn button(&self, r: Rect, label: &str, primary: bool, a: f32, l: &Layout) {
+        let c = l.cell;
+        let (text, weight) = if primary {
+            draw_rectangle(r.x, r.y, r.w, r.h, alpha(YELLOW, a));
+            draw_rectangle(
+                r.x,
+                r.y + r.h * 0.85,
+                r.w,
+                r.h * 0.15,
+                alpha(mix(YELLOW, INK, 0.2), a),
+            );
+            (alpha(INK, a), Weight::Bold)
+        } else {
+            draw_rectangle_lines(
+                r.x,
+                r.y,
+                r.w,
+                r.h,
+                (c * 0.05).max(1.5),
+                alpha(CHALK, 0.7 * a),
+            );
+            (alpha(CHALK, a), Weight::Regular)
+        };
+        let m = r.center();
+        self.text_centered(label, m.x, m.y, l.t18(), 1.0, weight, text);
     }
 
     /// The results slip: a manifest for the run, with dotted leaders like a printed form.
@@ -1220,8 +1318,8 @@ impl Renderer {
         // The slip slides up into place as it fades in.
         let rise = (1.0 - a).powi(2) * c * 1.5;
         let (x, w) = (l.board.x + c * 1.0, l.w - c * 2.0);
-        let top = l.board.y + c * 4.4 + rise;
-        let h = c * 9.0;
+        let top = l.board.y + c * SLIP_TOP + rise;
+        let h = c * SLIP_H;
         let ink = alpha(INK, a);
         let soft = alpha(INK, 0.65 * a);
         draw_rectangle(x + c * 0.15, top + c * 0.2, w, h, alpha(BLACK, 0.3 * a));
@@ -1283,12 +1381,17 @@ impl Renderer {
             y += c * 0.68;
         }
 
-        self.centered_key_lines(
-            &[("R", "Play again"), ("Q", "Quit")],
-            top + h + c * 1.2,
-            a,
-            l,
-        );
+        if platform::is_touch_device() {
+            let r = l.results_button();
+            self.button(Rect { y: r.y + rise, ..r }, "Play again", true, a, l);
+        } else {
+            self.centered_key_lines(
+                &[("R", "Play again"), ("Q", "Quit")],
+                top + h + c * 1.2,
+                a,
+                l,
+            );
+        }
     }
 
     // ---------- title screen ----------

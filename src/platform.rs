@@ -6,6 +6,7 @@
 
 use std::path::{Path, PathBuf};
 
+#[cfg_attr(target_os = "android", allow(dead_code))]
 const APP_DIR: &str = "stackfall";
 
 /// The folder for the game's files, or `None` when none can be found.
@@ -27,6 +28,7 @@ pub fn data_dir() -> Option<PathBuf> {
 /// - `$XDG_DATA_HOME/stackfall` when that is an absolute path
 /// - otherwise `~/Library/Application Support/stackfall` on macOS,
 ///   `%APPDATA%\stackfall` on Windows, `~/.local/share/stackfall` elsewhere
+#[cfg_attr(target_os = "android", allow(dead_code))]
 pub fn data_dir_from(env: impl Fn(&str) -> Option<String>) -> Option<PathBuf> {
     let non_empty = |key: &str| env(key).filter(|v| !v.is_empty());
     let base = if let Some(xdg) = non_empty("XDG_DATA_HOME").filter(|v| Path::new(v).is_absolute())
@@ -64,6 +66,22 @@ pub fn touch_px_per_dp() -> f32 {
 pub fn touch_px_per_dp() -> f32 {
     static DENSITY: std::sync::OnceLock<f32> = std::sync::OnceLock::new();
     *DENSITY.get_or_init(|| android::density().filter(|d| *d > 0.0).unwrap_or(1.0))
+}
+
+/// Leave from the title screen. Desktop quits; returns true when the caller should end
+/// the main loop.
+#[cfg(not(target_os = "android"))]
+pub fn leave() -> bool {
+    true
+}
+
+/// On Android the app goes to the background instead, as Android 12+ does for back on
+/// a launcher's activity. Ending the loop wouldn't finish the activity: it would sit
+/// there black until the system killed it.
+#[cfg(target_os = "android")]
+pub fn leave() -> bool {
+    android::move_to_back();
+    false
 }
 
 /// Reduced motion before the player has chosen. On Android it follows
@@ -143,6 +161,27 @@ mod android {
                 return None;
             }
             Some((**env).GetFloatField.unwrap()(env, metrics, field))
+        }
+    }
+
+    /// `moveTaskToBack(true)`: the app goes to the background, as the home button does.
+    pub fn move_to_back() {
+        // SAFETY: as in `files_dir`.
+        unsafe {
+            let env = attach_jni_env();
+            let class = (**env).GetObjectClass.unwrap()(env, ACTIVITY);
+            let method = (**env).GetMethodID.unwrap()(
+                env,
+                class,
+                c"moveTaskToBack".as_ptr(),
+                c"(Z)Z".as_ptr(),
+            );
+            if threw(env) || method.is_null() {
+                return;
+            }
+            // A jboolean passes through JNI's C varargs as an int.
+            (**env).CallBooleanMethod.unwrap()(env, ACTIVITY, method, 1i32);
+            threw(env);
         }
     }
 
