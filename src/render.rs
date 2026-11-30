@@ -6,6 +6,8 @@ use macroquad::prelude::*;
 use crate::core::game::{CLEAR_DURATION, NEXT_PREVIEWS};
 use crate::core::{Game, Kind, Phase, HEIGHT, HIDDEN_ROWS, VISIBLE_HEIGHT, WIDTH};
 use crate::fx::{self, Fx};
+use crate::input::Targets;
+use crate::platform;
 
 // ---------- tokens ----------
 
@@ -61,6 +63,54 @@ fn group_digits(n: u64) -> String {
     out
 }
 
+/// Whether a screen of this size gets the upright layout: hold and next above the hold
+/// instead of beside it. A phone held upright does, and so does a tall desktop window.
+pub fn is_upright(w: f32, h: f32) -> bool {
+    h > w * 1.2
+}
+
+/// Where this frame's touch targets are: the hold's column width, the pause button while
+/// a game is under way on a touch screen, and the screen's middle.
+pub fn touch_targets(game: &Game, title: bool) -> Targets {
+    let l = Layout::compute(Vec2::ZERO);
+    let playing = !title && !game.is_over();
+    Targets {
+        column: l.cell,
+        pause: (playing && platform::is_touch_device()).then(|| l.pause_button()),
+        middle_x: screen_width() / 2.0,
+    }
+}
+
+/// The pause screen's touch buttons, top to bottom.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PauseButton {
+    Resume,
+    Restart,
+    Sound,
+    Music,
+}
+
+impl PauseButton {
+    pub const ALL: [Self; 4] = [Self::Resume, Self::Restart, Self::Sound, Self::Music];
+}
+
+/// Where the pause screen's touch buttons are, for hit testing taps.
+pub fn pause_buttons() -> [(PauseButton, Rect); 4] {
+    let l = Layout::compute(Vec2::ZERO);
+    PauseButton::ALL.map(|b| (b, l.pause_menu_button(b as usize)))
+}
+
+/// Where the results slip's touch "Play again" button is, for hit testing taps.
+pub fn results_button() -> Rect {
+    Layout::compute(Vec2::ZERO).results_button()
+}
+
+/// Seconds into game over when the results slip and its button are fully in.
+pub const RESULTS_IN: f32 = 0.95;
+/// The results slip's top and height, in cells from the top of the hold.
+const SLIP_TOP: f32 = 4.4;
+const SLIP_H: f32 = 9.0;
+
 /// Seconds the title container takes to be lowered into the hold.
 pub const TITLE_LAND: f32 = 1.6;
 /// Width of the title container, in cells.
@@ -76,16 +126,70 @@ struct Layout {
     board: Vec2,
     w: f32,
     h: f32,
+    /// A screen taller than wide: the side columns move into a strip above the hold.
+    upright: bool,
+    /// Wide layout: the side columns.
     left_x: f32,
     right_x: f32,
     col_w: f32,
+    /// Upright layout: the strip's left and right edges, and the tops of its two rows.
+    strip_x0: f32,
+    strip_x1: f32,
+    bar_y: f32,
+    slots_y: f32,
+    beam_x0: f32,
+    beam_x1: f32,
     beam_y: f32,
     beam_h: f32,
 }
 
+/// Upright, in cells: the strip spans the gantry legs, a cell either side of the hold.
+const STRIP_W: f32 = WIDTH as f32 + 2.0;
+/// Upright, in cells from the top: margin, score bar, gap, slot labels and slots, gap.
+const BAR_TOP: f32 = 0.5;
+const BAR_H: f32 = 2.2;
+const SLOTS_TOP: f32 = BAR_TOP + BAR_H + 0.5;
+pub const UPRIGHT_SLOT_H: f32 = 2.6;
+/// The gantry beam sits this far above the hold.
+const BEAM_ABOVE: f32 = 1.75;
+const UPRIGHT_BOARD_TOP: f32 = SLOTS_TOP + 0.5 + UPRIGHT_SLOT_H + 0.7 + BEAM_ABOVE;
+/// Under the hold: the rim, the gantry's feet, and a margin clear of the phone's gesture bar.
+const UPRIGHT_BELOW: f32 = 1.6;
+
 impl Layout {
     fn compute(shake: Vec2) -> Self {
         let (sw, sh) = (screen_width(), screen_height());
+        let s_cells = |cell: f32| shake * cell * 0.5;
+        if is_upright(sw, sh) {
+            let tall = UPRIGHT_BOARD_TOP + VISIBLE_HEIGHT as f32 + UPRIGHT_BELOW;
+            let cell = (sh / tall).min(sw / (STRIP_W + 0.8)).floor().max(8.0);
+            let w = WIDTH as f32 * cell;
+            let h = VISIBLE_HEIGHT as f32 * cell;
+            let top = ((sh - tall * cell) / 2.0).floor();
+            let board =
+                vec2(((sw - w) / 2.0).floor(), top + UPRIGHT_BOARD_TOP * cell) + s_cells(cell);
+            let strip_x0 = board.x - cell;
+            let strip_x1 = board.x + w + cell;
+            return Self {
+                cell,
+                board,
+                w,
+                h,
+                upright: true,
+                left_x: strip_x0,
+                right_x: strip_x1,
+                col_w: 0.0,
+                strip_x0,
+                strip_x1,
+                bar_y: top + BAR_TOP * cell,
+                slots_y: top + SLOTS_TOP * cell,
+                beam_x0: strip_x0 - cell * 0.4,
+                beam_x1: strip_x1 + cell * 0.4,
+                beam_y: board.y - cell * BEAM_ABOVE,
+                beam_h: cell * 0.42,
+            };
+        }
+
         let cell = (sh * 0.80 / VISIBLE_HEIGHT as f32)
             .min(sw / 26.0)
             .floor()
@@ -94,22 +198,72 @@ impl Layout {
         let h = VISIBLE_HEIGHT as f32 * cell;
         let gap = cell * 1.6;
         let col_w = cell * 5.6;
-        let s = shake * cell * 0.5;
         let board = vec2(
             ((sw - w) / 2.0).floor(),
             ((sh - h) / 2.0 + cell * 0.7).floor(),
-        ) + s;
+        ) + s_cells(cell);
+        let left_x = board.x - gap - col_w;
+        let right_x = board.x + w + gap;
         Self {
             cell,
             board,
             w,
             h,
-            left_x: board.x - gap - col_w,
-            right_x: board.x + w + gap,
+            upright: false,
+            left_x,
+            right_x,
             col_w,
-            beam_y: board.y - cell * 1.75,
+            strip_x0: 0.0,
+            strip_x1: 0.0,
+            bar_y: 0.0,
+            slots_y: 0.0,
+            beam_x0: left_x - cell * 0.4,
+            beam_x1: right_x + col_w + cell * 0.4,
+            beam_y: board.y - cell * BEAM_ABOVE,
             beam_h: cell * 0.42,
         }
+    }
+
+    /// The touch pause button: the upright bar's right end, or the screen's top-right
+    /// corner. About 55 dp on a phone, over Android's 48 dp minimum.
+    fn pause_button(&self) -> Rect {
+        let c = self.cell;
+        if self.upright {
+            let side = c * BAR_H * 0.85;
+            Rect::new(
+                self.strip_x1 - side,
+                self.bar_y + (c * BAR_H - side) / 2.0,
+                side,
+                side,
+            )
+        } else {
+            let side = c * 1.6;
+            Rect::new(screen_width() - c * 0.5 - side, c * 0.5, side, side)
+        }
+    }
+
+    /// A touch button on the pause screen, `i` from the top, under "Paused".
+    fn pause_menu_button(&self, i: usize) -> Rect {
+        let c = self.cell;
+        let (h, gap) = (c * 1.6, c * 0.45);
+        let top = self.board.y + self.h * 0.42 + c * 1.4;
+        Rect::new(
+            self.board.x + c,
+            top + i as f32 * (h + gap),
+            self.w - c * 2.0,
+            h,
+        )
+    }
+
+    /// The touch "Play again" button under the results slip, once it's in place.
+    fn results_button(&self) -> Rect {
+        let c = self.cell;
+        Rect::new(
+            self.board.x + c,
+            self.board.y + c * (SLIP_TOP + SLIP_H + 1.0),
+            self.w - c * 2.0,
+            c * 1.6,
+        )
     }
 
     /// Screen position of a board cell (board y includes the hidden rows).
@@ -247,12 +401,20 @@ impl Renderer {
         self.draw_crane(game, fx, &l);
         self.draw_dust(fx, &l);
 
-        self.draw_left_column(game, muted, music_on, false, &l);
-        self.draw_right_column(game, fx, &l);
+        if l.upright {
+            self.draw_strip(game, fx, &l);
+        } else {
+            self.draw_left_column(game, muted, music_on, false, &l);
+            self.draw_right_column(game, fx, &l);
+        }
         self.draw_callouts(fx, &l);
 
+        if platform::is_touch_device() && !game.is_over() {
+            self.draw_pause_button(l.pause_button(), game.paused, &l);
+        }
+
         if game.paused {
-            self.draw_pause(&l);
+            self.draw_pause(muted, music_on, &l);
         } else if let Phase::GameOver(t) = game.phase {
             self.draw_game_over(game, t, &l);
         }
@@ -518,8 +680,7 @@ impl Renderer {
     /// Beam, trolley, cables and spreader. `spreader_y` is the spreader's top edge.
     fn draw_rig(&self, trolley_x: f32, spreader_cx: f32, spreader_y: f32, half: f32, l: &Layout) {
         let c = l.cell;
-        let x0 = l.left_x - c * 0.4;
-        let x1 = l.right_x + l.col_w + c * 0.4;
+        let (x0, x1) = (l.beam_x0, l.beam_x1);
 
         // Beam: a box girder with a darker underside and lattice ticks.
         draw_rectangle(
@@ -686,10 +847,25 @@ impl Renderer {
         let slot_h = c * 3.0;
         if !title_screen {
             self.text("Stackfall", x, title_base, size, Weight::Bold, INK);
-            self.draw_hold_slot(game, x, label_y, slot_y, slot_h, l);
+            self.draw_hold_slot(game, x, label_y, slot_y, l.col_w, slot_h, l);
         }
 
-        // Key help, drawn as keycaps.
+        let y = slot_y + slot_h + c * 1.35;
+        self.draw_key_help(muted, music_on, x, y, x + c * 2.35, INK, l);
+    }
+
+    /// Key help, drawn as keycaps: keys at `x`, actions at `action_x`, from baseline `y`.
+    #[allow(clippy::too_many_arguments)]
+    fn draw_key_help(
+        &self,
+        muted: bool,
+        music_on: bool,
+        x: f32,
+        mut y: f32,
+        action_x: f32,
+        ink: Color,
+        l: &Layout,
+    ) {
         let rows: [(&[&str], &str); 10] = [
             (&[self.glyph("←", "Left"), self.glyph("→", "Right")], "Move"),
             (&[self.glyph("↓", "Down")], "Soft drop"),
@@ -702,20 +878,37 @@ impl Renderer {
             (&["N"], if music_on { "Music on" } else { "Music off" }),
             (&["Q"], "Quit"),
         ];
-        let mut y = slot_y + slot_h + c * 1.35;
-        let action_x = x + c * 2.35;
         for (keys, action) in rows {
             let mut kx = x;
             for k in keys {
-                kx += self.keycap(k, kx, y, l) + c * 0.12;
+                kx += self.keycap(k, kx, y, l) + l.cell * 0.12;
             }
             let off = (action == "Sound off" && muted) || (action == "Music off" && !music_on);
-            let color = if off { alpha(INK, 0.45) } else { INK };
+            let color = if off { alpha(ink, 0.45) } else { ink };
             self.text(action, action_x, y, l.t12(), Weight::Regular, color);
-            y += c * 0.72;
+            y += l.cell * 0.72;
         }
     }
 
+    /// The gestures, as the key help lists keys: gesture at `x`, action at `action_x`.
+    fn draw_touch_help(&self, x: f32, mut y: f32, action_x: f32, ink: Color, l: &Layout) {
+        let rows = [
+            ("Drag sideways", "Move"),
+            ("Tap right side", "Rotate"),
+            ("Tap left side", "Rotate back"),
+            ("Drag down", "Soft drop"),
+            ("Flick down", "Hard drop"),
+            ("Flick up", "Hold"),
+            ("Back", "Pause"),
+        ];
+        for (gesture, action) in rows {
+            self.text(gesture, x, y, l.t12(), Weight::Bold, ink);
+            self.text(action, action_x, y, l.t12(), Weight::Regular, ink);
+            y += l.cell * 0.8;
+        }
+    }
+
+    /// The held piece in a painted slot `w` wide, under its label.
     #[allow(clippy::too_many_arguments)]
     fn draw_hold_slot(
         &self,
@@ -723,6 +916,7 @@ impl Renderer {
         x: f32,
         label_y: f32,
         slot_y: f32,
+        w: f32,
         slot_h: f32,
         l: &Layout,
     ) {
@@ -735,9 +929,9 @@ impl Renderer {
             Weight::Regular,
             alpha(INK, 0.75),
         );
-        self.slot(x, slot_y, l.col_w, slot_h, l);
+        self.slot(x, slot_y, w, slot_h, l);
+        let center = vec2(x + w / 2.0, slot_y + slot_h / 2.0);
         if let Some(k) = game.hold {
-            let center = vec2(x + l.col_w / 2.0, slot_y + slot_h / 2.0);
             let (color, opacity) = if game.hold_used {
                 (faded(livery(k)), 0.55)
             } else {
@@ -745,14 +939,47 @@ impl Renderer {
             };
             self.draw_piece_in(k, center, c * 0.8, color, opacity);
         } else {
-            self.text_centered(
-                "Press C to hold a piece",
-                x + l.col_w / 2.0,
-                slot_y + slot_h / 2.0,
-                l.t12(),
+            let hint = if platform::is_touch_device() {
+                "Flick up to hold"
+            } else if l.upright {
+                "C to hold"
+            } else {
+                "Press C to hold a piece"
+            };
+            self.text_fitted(hint, center, w - c * 0.4, l.t12(), alpha(INK, 0.5));
+        }
+    }
+
+    /// Regular text centred on `center`, shrunk if needed to fit `max_w`.
+    fn text_fitted(&self, s: &str, center: Vec2, max_w: f32, size: f32, color: Color) {
+        let w = self.measure(s, size, Weight::Regular).width;
+        let size = if w > max_w { size * max_w / w } else { size };
+        self.text_centered(s, center.x, center.y, size, 1.0, Weight::Regular, color);
+    }
+
+    /// The next piece in a painted slot `w` wide, under its label.
+    fn draw_next_slot(&self, game: &Game, x: f32, label_y: f32, slot_y: f32, w: f32, l: &Layout) {
+        let slot_h = if l.upright {
+            l.cell * UPRIGHT_SLOT_H
+        } else {
+            l.cell * 3.0
+        };
+        self.text(
+            "Next",
+            x,
+            label_y,
+            l.t12(),
+            Weight::Regular,
+            alpha(INK, 0.75),
+        );
+        self.slot(x, slot_y, w, slot_h, l);
+        if let Some(&k) = game.queue.front() {
+            self.draw_piece_in(
+                k,
+                vec2(x + w / 2.0, slot_y + slot_h / 2.0),
+                l.cell * 0.8,
+                livery(k),
                 1.0,
-                Weight::Regular,
-                alpha(INK, 0.5),
             );
         }
     }
@@ -762,21 +989,9 @@ impl Renderer {
         let c = l.cell;
 
         // Next queue: the first piece in a painted slot, the rest following smaller.
-        let mut y = l.board.y + c * 0.35;
-        self.text("Next", x, y, l.t12(), Weight::Regular, alpha(INK, 0.75));
-        y += c * 0.45;
-        let slot_h = c * 3.0;
-        self.slot(x, y, l.col_w, slot_h, l);
-        if let Some(&k) = game.queue.front() {
-            self.draw_piece_in(
-                k,
-                vec2(x + l.col_w / 2.0, y + slot_h / 2.0),
-                c * 0.8,
-                livery(k),
-                1.0,
-            );
-        }
-        y += slot_h + c * 0.4;
+        let label_y = l.board.y + c * 0.35;
+        self.draw_next_slot(game, x, label_y, label_y + c * 0.45, l.col_w, l);
+        let mut y = label_y + c * 0.45 + c * 3.0 + c * 0.4;
         for &k in game.queue.iter().skip(1).take(NEXT_PREVIEWS - 1) {
             self.draw_piece_in(
                 k,
@@ -831,6 +1046,122 @@ impl Renderer {
             let by = y + c * 0.75;
             let w = self.text("Back-to-back", x, by, l.t18(), Weight::Bold, INK);
             draw_rectangle(x, by + c * 0.1, w, (c * 0.08).max(2.0), YELLOW);
+        }
+    }
+
+    /// The upright layout's strip above the hold: score, level and lines in a bar, then the
+    /// hold slot, the next slot and the rest of the queue. The bar's right end is left for
+    /// the touch pause button.
+    fn draw_strip(&self, game: &Game, fx: &Fx, l: &Layout) {
+        let c = l.cell;
+        let x = l.strip_x0;
+        let soft = alpha(INK, 0.75);
+
+        // Score, with the best under it.
+        let label_y = l.bar_y + l.t12();
+        self.text("Score", x, label_y, l.t12(), Weight::Regular, soft);
+        let score_y = label_y + l.t36() * 0.95;
+        self.text(
+            &group_digits(fx.shown_score.round() as u64),
+            x,
+            score_y,
+            l.t36(),
+            Weight::Bold,
+            INK,
+        );
+        let best_y = score_y + c * 0.62;
+        let new_best = game.score > 0 && game.score >= game.high_score;
+        if new_best {
+            let bw = self.text("New best", x, best_y, l.t12(), Weight::Regular, soft);
+            draw_rectangle(x, best_y + c * 0.1, bw, (c * 0.08).max(2.0), YELLOW);
+        } else {
+            let best = format!("Best {}", group_digits(game.high_score as u64));
+            self.text(&best, x, best_y, l.t12(), Weight::Regular, soft);
+        }
+
+        // Level and lines, then any live chain.
+        let col = x + c * 4.9;
+        let col2 = col + c * 1.7;
+        self.text("Level", col, label_y, l.t12(), Weight::Regular, soft);
+        self.text("Lines", col2, label_y, l.t12(), Weight::Regular, soft);
+        let value_y = label_y + l.t24() * 1.05;
+        self.text(
+            &game.level.to_string(),
+            col,
+            value_y,
+            l.t24(),
+            Weight::Bold,
+            INK,
+        );
+        self.text(
+            &game.lines.to_string(),
+            col2,
+            value_y,
+            l.t24(),
+            Weight::Bold,
+            INK,
+        );
+        let chain_x = col2 + c * 1.6;
+        let combo = game.combo.saturating_sub(1);
+        if combo > 0 {
+            let s = format!("Combo {combo}");
+            self.text(&s, chain_x, label_y, l.t12(), Weight::Bold, INK);
+        }
+        if game.back_to_back {
+            let w = self.text("Back-to-back", chain_x, value_y, l.t12(), Weight::Bold, INK);
+            draw_rectangle(chain_x, value_y + c * 0.1, w, (c * 0.06).max(2.0), YELLOW);
+        }
+
+        // Hold, next, then the rest of the queue in a two-by-two block.
+        let slot_w = c * 3.2;
+        let gap = c * 0.5;
+        let label_y = l.slots_y + l.t12();
+        let slot_y = l.slots_y + c * 0.5;
+        let slot_h = c * UPRIGHT_SLOT_H;
+        self.draw_hold_slot(game, x, label_y, slot_y, slot_w, slot_h, l);
+        let next_x = x + slot_w + gap;
+        self.draw_next_slot(game, next_x, label_y, slot_y, slot_w, l);
+        let rest_x = next_x + slot_w + gap * 0.6;
+        let (each_w, each_h) = ((l.strip_x1 - rest_x) / 2.0, slot_h / 2.0);
+        for (i, &k) in game
+            .queue
+            .iter()
+            .skip(1)
+            .take(NEXT_PREVIEWS - 1)
+            .enumerate()
+        {
+            let (col, row) = ((i % 2) as f32, (i / 2) as f32);
+            let center = vec2(rest_x + each_w * (col + 0.5), slot_y + each_h * (row + 0.5));
+            self.draw_piece_in(k, center, c * 0.42, livery(k), 1.0);
+        }
+    }
+
+    /// A painted steel plate with an ink edge: two bars to pause, or an arrow to carry on.
+    fn draw_pause_button(&self, r: Rect, paused: bool, l: &Layout) {
+        let c = l.cell;
+        draw_rectangle(r.x + c * 0.1, r.y + c * 0.12, r.w, r.h, alpha(INK, 0.18));
+        draw_rectangle(r.x, r.y, r.w, r.h, YELLOW);
+        draw_rectangle(
+            r.x,
+            r.y + r.h * 0.82,
+            r.w,
+            r.h * 0.18,
+            mix(YELLOW, INK, 0.2),
+        );
+        draw_rectangle_lines(r.x, r.y, r.w, r.h, (c * 0.05).max(1.5), INK);
+        let m = r.center();
+        let s = r.w * 0.2;
+        if paused {
+            draw_triangle(
+                m + vec2(-s * 0.8, -s),
+                m + vec2(-s * 0.8, s),
+                m + vec2(s, 0.0),
+                INK,
+            );
+        } else {
+            for dx in [-0.7, 0.25] {
+                draw_rectangle(m.x + dx * s, m.y - s, s * 0.45, s * 2.0, INK);
+            }
         }
     }
 
@@ -908,17 +1239,61 @@ impl Renderer {
         }
     }
 
-    fn draw_pause(&self, l: &Layout) {
+    fn draw_pause(&self, muted: bool, music_on: bool, l: &Layout) {
         self.cover_hold(l, 0.96);
         let cx = l.board.x + l.w / 2.0;
         let cy = l.board.y + l.h * 0.42;
         self.text_centered("Paused", cx, cy, l.t36(), 1.0, Weight::Bold, CHALK);
+        if platform::is_touch_device() {
+            for b in PauseButton::ALL {
+                let label = match b {
+                    PauseButton::Resume => "Resume",
+                    PauseButton::Restart => "Restart",
+                    PauseButton::Sound if muted => "Sound off",
+                    PauseButton::Sound => "Sound on",
+                    PauseButton::Music if music_on => "Music on",
+                    PauseButton::Music => "Music off",
+                };
+                let primary = b == PauseButton::Resume;
+                self.button(l.pause_menu_button(b as usize), label, primary, 1.0, l);
+            }
+            return;
+        }
         self.centered_key_lines(
             &[("P", "Resume"), ("R", "Restart"), ("Q", "Quit")],
             cy + l.cell * 1.6,
             1.0,
             l,
         );
+    }
+
+    /// A touch button inside the hold. The primary one is a yellow plate like the pause
+    /// button; the others are chalk outlines on the steel.
+    fn button(&self, r: Rect, label: &str, primary: bool, a: f32, l: &Layout) {
+        let c = l.cell;
+        let (text, weight) = if primary {
+            draw_rectangle(r.x, r.y, r.w, r.h, alpha(YELLOW, a));
+            draw_rectangle(
+                r.x,
+                r.y + r.h * 0.85,
+                r.w,
+                r.h * 0.15,
+                alpha(mix(YELLOW, INK, 0.2), a),
+            );
+            (alpha(INK, a), Weight::Bold)
+        } else {
+            draw_rectangle_lines(
+                r.x,
+                r.y,
+                r.w,
+                r.h,
+                (c * 0.05).max(1.5),
+                alpha(CHALK, 0.7 * a),
+            );
+            (alpha(CHALK, a), Weight::Regular)
+        };
+        let m = r.center();
+        self.text_centered(label, m.x, m.y, l.t18(), 1.0, weight, text);
     }
 
     /// The results slip: a manifest for the run, with dotted leaders like a printed form.
@@ -943,8 +1318,8 @@ impl Renderer {
         // The slip slides up into place as it fades in.
         let rise = (1.0 - a).powi(2) * c * 1.5;
         let (x, w) = (l.board.x + c * 1.0, l.w - c * 2.0);
-        let top = l.board.y + c * 4.4 + rise;
-        let h = c * 9.0;
+        let top = l.board.y + c * SLIP_TOP + rise;
+        let h = c * SLIP_H;
         let ink = alpha(INK, a);
         let soft = alpha(INK, 0.65 * a);
         draw_rectangle(x + c * 0.15, top + c * 0.2, w, h, alpha(BLACK, 0.3 * a));
@@ -1006,12 +1381,17 @@ impl Renderer {
             y += c * 0.68;
         }
 
-        self.centered_key_lines(
-            &[("R", "Play again"), ("Q", "Quit")],
-            top + h + c * 1.2,
-            a,
-            l,
-        );
+        if platform::is_touch_device() {
+            let r = l.results_button();
+            self.button(Rect { y: r.y + rise, ..r }, "Play again", true, a, l);
+        } else {
+            self.centered_key_lines(
+                &[("R", "Play again"), ("Q", "Quit")],
+                top + h + c * 1.2,
+                a,
+                l,
+            );
+        }
     }
 
     // ---------- title screen ----------
@@ -1039,8 +1419,21 @@ impl Renderer {
         // Once it's down, say how to start.
         let a = ((t - TITLE_LAND - 0.15) / 0.4).clamp(0.0, 1.0);
         if a > 0.0 {
-            let y = l.board.y + c * 9.0;
-            self.centered_key_lines(&[("Enter", "Start")], y, a, l);
+            let y = l.board.y + if l.upright { c * 6.6 } else { c * 9.0 };
+            if platform::is_touch_device() {
+                let ink = alpha(CHALK, a);
+                self.text_centered(
+                    "Tap to start",
+                    cx,
+                    y - l.t12() * 0.4,
+                    l.t18(),
+                    1.0,
+                    Weight::Bold,
+                    ink,
+                );
+            } else {
+                self.centered_key_lines(&[("Enter", "Start")], y, a, l);
+            }
             if game.high_score > 0 {
                 let best = format!("Best {}", group_digits(game.high_score as u64));
                 self.text_centered(
@@ -1055,7 +1448,21 @@ impl Renderer {
             }
         }
 
-        self.draw_left_column(game, muted, music_on, true, l);
+        if l.upright {
+            // No side column: the help goes in the hold, under the start line.
+            if a > 0.0 {
+                let x = l.board.x + c * 1.6;
+                let y = l.board.y + c * 9.4;
+                let ink = alpha(CHALK, a);
+                if platform::is_touch_device() {
+                    self.draw_touch_help(x, y, x + c * 3.2, ink, l);
+                } else {
+                    self.draw_key_help(muted, music_on, x, y, x + c * 2.6, ink, l);
+                }
+            }
+        } else {
+            self.draw_left_column(game, muted, music_on, true, l);
+        }
     }
 
     /// A 40 ft container seen from the side, with the game's name painted on it.

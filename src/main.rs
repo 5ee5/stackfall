@@ -6,6 +6,7 @@ mod fx;
 mod highscore;
 mod input;
 mod music;
+mod platform;
 mod render;
 mod synth;
 
@@ -13,31 +14,15 @@ use macroquad::miniquad::conf::{LinuxBackend, Platform};
 use macroquad::prelude::*;
 
 use crate::audio::Audio;
-use crate::core::{Event, Game};
+use crate::core::{Action, Event, Game, Phase};
 use crate::fx::Fx;
 use crate::input::Controls;
-use crate::render::{Fonts, Renderer, TITLE_LAND, TITLE_WIDTH};
+use crate::render::{Fonts, PauseButton, Renderer, RESULTS_IN, TITLE_LAND, TITLE_WIDTH};
 
-/// Nimbus Sans Narrow is the condensed grotesque the design calls for (see docs/DESIGN.md);
-/// Liberation Sans is the fallback, then macroquad's built-in font.
-const BOLD_FONTS: &[&str] = &[
-    "/usr/share/fonts/urw-fonts/NimbusSansNarrow-Bold.ttf",
-    "/usr/share/fonts/urw-base35/NimbusSansNarrow-Bold.otf",
-    "/usr/share/fonts/opentype/urw-base35/NimbusSansNarrow-Bold.otf",
-    "/usr/share/fonts/liberation-fonts/LiberationSans-Bold.ttf",
-    "/usr/share/fonts/truetype/liberation/LiberationSans-Bold.ttf",
-    "/usr/share/fonts/liberation/LiberationSans-Bold.ttf",
-    "/usr/share/fonts/TTF/LiberationSans-Bold.ttf",
-];
-const REGULAR_FONTS: &[&str] = &[
-    "/usr/share/fonts/urw-fonts/NimbusSansNarrow-Regular.ttf",
-    "/usr/share/fonts/urw-base35/NimbusSansNarrow-Regular.otf",
-    "/usr/share/fonts/opentype/urw-base35/NimbusSansNarrow-Regular.otf",
-    "/usr/share/fonts/liberation-fonts/LiberationSans-Regular.ttf",
-    "/usr/share/fonts/truetype/liberation/LiberationSans-Regular.ttf",
-    "/usr/share/fonts/liberation/LiberationSans-Regular.ttf",
-    "/usr/share/fonts/TTF/LiberationSans-Regular.ttf",
-];
+/// TeX Gyre Heros Condensed: URW's Nimbus Sans Narrow design under a license that lets it
+/// be built in (see assets/fonts/README.md). macroquad's built-in font is the fallback.
+const BOLD_FONT: &[u8] = include_bytes!("../assets/fonts/texgyreheroscn-bold.otf");
+const REGULAR_FONT: &[u8] = include_bytes!("../assets/fonts/texgyreheroscn-regular.otf");
 
 fn window_conf() -> Conf {
     Conf {
@@ -55,13 +40,6 @@ fn window_conf() -> Conf {
     }
 }
 
-fn load_font(paths: &[&str]) -> Option<Font> {
-    paths
-        .iter()
-        .filter_map(|p| std::fs::read(p).ok())
-        .find_map(|bytes| load_ttf_font_from_bytes(&bytes).ok())
-}
-
 fn time_seed() -> u64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
@@ -75,14 +53,17 @@ async fn main() {
     macroquad::rand::srand(seed);
 
     let renderer = Renderer::new(Fonts {
-        bold: load_font(BOLD_FONTS),
-        regular: load_font(REGULAR_FONTS),
+        bold: load_ttf_font_from_bytes(BOLD_FONT).ok(),
+        regular: load_ttf_font_from_bytes(REGULAR_FONT).ok(),
     });
     let mut audio = Audio::load().await;
     let mut saved_high = highscore::load();
     let mut game = Game::new(seed, saved_high);
-    let mut controls = Controls::default();
-    let reduced_motion = std::env::var_os("STACKFALL_REDUCED_MOTION").is_some_and(|v| v != "0");
+    let mut controls = Controls::new();
+    let reduced_motion = match std::env::var_os("STACKFALL_REDUCED_MOTION") {
+        Some(v) => v != "0",
+        None => platform::reduced_motion_default(),
+    };
     let mut fx = Fx::new(reduced_motion);
     fx.handle(&Event::Restarted, &game);
     // The title screen's clock; `None` once a game is under way.
@@ -106,7 +87,10 @@ async fn main() {
         // Clamp so a dragged window or a hitch doesn't teleport pieces.
         let dt = get_frame_time().min(0.05);
 
-        if is_key_pressed(KeyCode::Q) || is_quit_requested() {
+        controls.poll(render::touch_targets(&game, title.is_some()));
+        // Android's back button leaves from the title screen; in a game it pauses.
+        let back_out = title.is_some() && controls.back() && platform::leave();
+        if is_key_pressed(KeyCode::Q) || is_quit_requested() || back_out {
             save_if_higher(&game);
             break;
         }
@@ -126,8 +110,7 @@ async fn main() {
                 fx.title_landing(x0, x0 + TITLE_WIDTH, core::VISIBLE_HEIGHT as f32);
                 audio.title_landing();
             }
-            let start = [KeyCode::Enter, KeyCode::KpEnter, KeyCode::Space];
-            if *t > 0.3 && start.iter().any(|&k| is_key_pressed(k)) {
+            if *t > 0.3 && controls.start() {
                 title = None;
                 // The game built at launch hasn't been updated yet, so it's already fresh:
                 // no restart (which would also cut the music back to bar 1). Game input starts
@@ -135,7 +118,34 @@ async fn main() {
                 audio.game_start();
             }
         } else {
-            let input = controls.poll(dt);
+            let live = !game.paused && !game.is_over();
+            let mut input = controls.game_input(dt, render::touch_targets(&game, false), live);
+            if game.paused {
+                for (button, r) in render::pause_buttons() {
+                    if !controls.tapped_in(r) {
+                        continue;
+                    }
+                    match button {
+                        PauseButton::Resume => input.actions.push(Action::TogglePause),
+                        PauseButton::Restart => input.actions.push(Action::Restart),
+                        PauseButton::Sound => audio.muted = !audio.muted,
+                        PauseButton::Music => audio.music_on = !audio.music_on,
+                    }
+                }
+            }
+            if let Phase::GameOver(t) = game.phase {
+                if t >= RESULTS_IN && controls.tapped_in(render::results_button()) {
+                    input.actions.push(Action::Restart);
+                } else if controls.back() {
+                    // Back from the results goes to the title screen, with a fresh game.
+                    game.restart();
+                    title = Some(TITLE_LAND + 1.0);
+                }
+            }
+            // Switched away from mid-game: be paused on the way back.
+            if live && controls.went_away() {
+                input.actions.push(Action::TogglePause);
+            }
             game.update(dt, &input);
         }
         let events = game.take_events();
