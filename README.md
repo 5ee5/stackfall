@@ -38,7 +38,8 @@ cargo run --release
 ```
 
 Needs a Rust toolchain, OpenGL and X11 (it falls back to Wayland), and ALSA for sound.
-Text uses Nimbus Sans Narrow from the URW base35 fonts when they're installed, falling back to Liberation Sans and then the built-in font.
+Text uses TeX Gyre Heros Condensed, URW's Nimbus Sans Narrow design, which is built into the game
+(see [`assets/fonts/README.md`](assets/fonts/README.md)).
 
 ## Controls
 

@@ -25,7 +25,8 @@ green `#4A9A5E`, teal `#2B8A88`, silver `#8A939A`, orange `#E0702A`.
 Each is at least 3:1 against hull steel, the WCAG non-text contrast floor, because the stack has to
 read at a glance. On concrete they only reach about 2 to 2.5:1, so every container also gets a dark edge.
 
-**Type:** Nimbus Sans Narrow, the condensed grotesque used for container markings.
+**Type:** Nimbus Sans Narrow, the condensed grotesque used for container markings. It's built in as
+TeX Gyre Heros Condensed, the same URW design under a license that allows bundling.
 Bold is for numbers, the title and callouts. Regular is for labels and key help.
 The scale follows Bringhurst's classic steps (12 / 18 / 24 / 36 / 48), relative to the cell size.
 Labels are in sentence case.
