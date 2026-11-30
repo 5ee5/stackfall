@@ -19,26 +19,10 @@ use crate::fx::Fx;
 use crate::input::Controls;
 use crate::render::{Fonts, Renderer, TITLE_LAND, TITLE_WIDTH};
 
-/// Nimbus Sans Narrow is the condensed grotesque the design calls for (see docs/DESIGN.md);
-/// Liberation Sans is the fallback, then macroquad's built-in font.
-const BOLD_FONTS: &[&str] = &[
-    "/usr/share/fonts/urw-fonts/NimbusSansNarrow-Bold.ttf",
-    "/usr/share/fonts/urw-base35/NimbusSansNarrow-Bold.otf",
-    "/usr/share/fonts/opentype/urw-base35/NimbusSansNarrow-Bold.otf",
-    "/usr/share/fonts/liberation-fonts/LiberationSans-Bold.ttf",
-    "/usr/share/fonts/truetype/liberation/LiberationSans-Bold.ttf",
-    "/usr/share/fonts/liberation/LiberationSans-Bold.ttf",
-    "/usr/share/fonts/TTF/LiberationSans-Bold.ttf",
-];
-const REGULAR_FONTS: &[&str] = &[
-    "/usr/share/fonts/urw-fonts/NimbusSansNarrow-Regular.ttf",
-    "/usr/share/fonts/urw-base35/NimbusSansNarrow-Regular.otf",
-    "/usr/share/fonts/opentype/urw-base35/NimbusSansNarrow-Regular.otf",
-    "/usr/share/fonts/liberation-fonts/LiberationSans-Regular.ttf",
-    "/usr/share/fonts/truetype/liberation/LiberationSans-Regular.ttf",
-    "/usr/share/fonts/liberation/LiberationSans-Regular.ttf",
-    "/usr/share/fonts/TTF/LiberationSans-Regular.ttf",
-];
+/// TeX Gyre Heros Condensed: URW's Nimbus Sans Narrow design under a license that lets it
+/// be built in (see assets/fonts/README.md). macroquad's built-in font is the fallback.
+const BOLD_FONT: &[u8] = include_bytes!("../assets/fonts/texgyreheroscn-bold.otf");
+const REGULAR_FONT: &[u8] = include_bytes!("../assets/fonts/texgyreheroscn-regular.otf");
 
 fn window_conf() -> Conf {
     Conf {
@@ -56,13 +40,6 @@ fn window_conf() -> Conf {
     }
 }
 
-fn load_font(paths: &[&str]) -> Option<Font> {
-    paths
-        .iter()
-        .filter_map(|p| std::fs::read(p).ok())
-        .find_map(|bytes| load_ttf_font_from_bytes(&bytes).ok())
-}
-
 fn time_seed() -> u64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
@@ -76,8 +53,8 @@ async fn main() {
     macroquad::rand::srand(seed);
 
     let renderer = Renderer::new(Fonts {
-        bold: load_font(BOLD_FONTS),
-        regular: load_font(REGULAR_FONTS),
+        bold: load_ttf_font_from_bytes(BOLD_FONT).ok(),
+        regular: load_ttf_font_from_bytes(REGULAR_FONT).ok(),
     });
     let mut audio = Audio::load().await;
     let mut saved_high = highscore::load();
