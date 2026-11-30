@@ -94,6 +94,11 @@ impl Touch {
         }
     }
 
+    /// Forget the finger, as when the app is switched away from mid-touch.
+    pub fn reset(&mut self) {
+        self.track = None;
+    }
+
     /// Whether the finger is dragged down far enough to soft-drop.
     pub fn soft_drop(&self) -> bool {
         self.track.as_ref().is_some_and(|t| {

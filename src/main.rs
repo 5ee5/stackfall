@@ -14,10 +14,10 @@ use macroquad::miniquad::conf::{LinuxBackend, Platform};
 use macroquad::prelude::*;
 
 use crate::audio::Audio;
-use crate::core::{Event, Game};
+use crate::core::{Action, Event, Game, Phase};
 use crate::fx::Fx;
 use crate::input::Controls;
-use crate::render::{Fonts, Renderer, TITLE_LAND, TITLE_WIDTH};
+use crate::render::{Fonts, PauseButton, Renderer, RESULTS_IN, TITLE_LAND, TITLE_WIDTH};
 
 /// TeX Gyre Heros Condensed: URW's Nimbus Sans Narrow design under a license that lets it
 /// be built in (see assets/fonts/README.md). macroquad's built-in font is the fallback.
@@ -89,7 +89,7 @@ async fn main() {
 
         controls.poll(render::touch_targets(&game, title.is_some()));
         // Android's back button leaves from the title screen; in a game it pauses.
-        let back_out = title.is_some() && controls.back();
+        let back_out = title.is_some() && controls.back() && platform::leave();
         if is_key_pressed(KeyCode::Q) || is_quit_requested() || back_out {
             save_if_higher(&game);
             break;
@@ -118,10 +118,33 @@ async fn main() {
                 audio.game_start();
             }
         } else {
-            let mut input = controls.game_input(dt, render::touch_targets(&game, false));
-            // On touch, a tap once the results slip is up plays again.
-            if matches!(game.phase, core::Phase::GameOver(t) if t > 1.0) && controls.tapped() {
-                input.actions.push(core::Action::Restart);
+            let live = !game.paused && !game.is_over();
+            let mut input = controls.game_input(dt, render::touch_targets(&game, false), live);
+            if game.paused {
+                for (button, r) in render::pause_buttons() {
+                    if !controls.tapped_in(r) {
+                        continue;
+                    }
+                    match button {
+                        PauseButton::Resume => input.actions.push(Action::TogglePause),
+                        PauseButton::Restart => input.actions.push(Action::Restart),
+                        PauseButton::Sound => audio.muted = !audio.muted,
+                        PauseButton::Music => audio.music_on = !audio.music_on,
+                    }
+                }
+            }
+            if let Phase::GameOver(t) = game.phase {
+                if t >= RESULTS_IN && controls.tapped_in(render::results_button()) {
+                    input.actions.push(Action::Restart);
+                } else if controls.back() {
+                    // Back from the results goes to the title screen, with a fresh game.
+                    game.restart();
+                    title = Some(TITLE_LAND + 1.0);
+                }
+            }
+            // Switched away from mid-game: be paused on the way back.
+            if live && controls.went_away() {
+                input.actions.push(Action::TogglePause);
             }
             game.update(dt, &input);
         }
