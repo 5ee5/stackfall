@@ -43,6 +43,11 @@ Needs a Rust toolchain, OpenGL and X11 (it falls back to Wayland), and ALSA for 
 Text uses TeX Gyre Heros Condensed, URW's Nimbus Sans Narrow design, which is built into the game
 (see [`assets/fonts/README.md`](assets/fonts/README.md)).
 
+To put Stackfall in your Linux program list, run `./linux/install.sh`. It builds the
+game into `~/.local/bin/stackfall` and adds its icon and a menu entry for your user, no
+root needed. Run it again after pulling to update, or with `--uninstall` to remove
+it. Your high score stays either way.
+
 ## Android
 
 Stackfall builds into an APK with [cargo-quad-apk](https://github.com/not-fl3/cargo-quad-apk).
@@ -154,6 +159,7 @@ uninstalling removes it.
 - `src/highscore.rs`: persistence
 - `src/platform.rs`: what differs between desktop and Android (save folder, reduced motion)
 - `assets/fonts/`: the bundled TeX Gyre Heros Condensed font and its license
+- `linux/`: the menu entry (`stackfall.desktop`) and `install.sh`
 - `android/`: the launcher icon (`icon.svg`, rendered into `res/`), the build image
   (`Dockerfile`) and `build-apk.sh`
 

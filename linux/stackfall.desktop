@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=Stackfall
+GenericName=Falling-block puzzle
+Comment=A container-yard falling-block puzzle game
+# install.sh replaces this with the full path to the installed game.
+Exec=stackfall
+Icon=stackfall
+Terminal=false
+Categories=Game;BlocksGame;
+Keywords=blocks;puzzle;tetromino;containers;
+StartupWMClass=stackfall
