@@ -6,6 +6,8 @@ use macroquad::prelude::*;
 use crate::core::game::{CLEAR_DURATION, NEXT_PREVIEWS};
 use crate::core::{Game, Kind, Phase, HEIGHT, HIDDEN_ROWS, VISIBLE_HEIGHT, WIDTH};
 use crate::fx::{self, Fx};
+use crate::input::Targets;
+use crate::platform;
 
 // ---------- tokens ----------
 
@@ -65,6 +67,18 @@ fn group_digits(n: u64) -> String {
 /// instead of beside it. A phone held upright does, and so does a tall desktop window.
 pub fn is_upright(w: f32, h: f32) -> bool {
     h > w * 1.2
+}
+
+/// Where this frame's touch targets are: the hold's column width, the pause button while
+/// a game is under way on a touch screen, and the screen's middle.
+pub fn touch_targets(game: &Game, title: bool) -> Targets {
+    let l = Layout::compute(Vec2::ZERO);
+    let playing = !title && !game.is_over();
+    Targets {
+        column: l.cell,
+        pause: (playing && platform::is_touch_device()).then(|| l.pause_button()),
+        middle_x: screen_width() / 2.0,
+    }
 }
 
 /// Seconds the title container takes to be lowered into the hold.
@@ -177,6 +191,24 @@ impl Layout {
             beam_x1: right_x + col_w + cell * 0.4,
             beam_y: board.y - cell * BEAM_ABOVE,
             beam_h: cell * 0.42,
+        }
+    }
+
+    /// The touch pause button: the upright bar's right end, or the screen's top-right
+    /// corner. About 55 dp on a phone, over Android's 48 dp minimum.
+    fn pause_button(&self) -> Rect {
+        let c = self.cell;
+        if self.upright {
+            let side = c * BAR_H * 0.85;
+            Rect::new(
+                self.strip_x1 - side,
+                self.bar_y + (c * BAR_H - side) / 2.0,
+                side,
+                side,
+            )
+        } else {
+            let side = c * 1.6;
+            Rect::new(screen_width() - c * 0.5 - side, c * 0.5, side, side)
         }
     }
 
@@ -322,6 +354,10 @@ impl Renderer {
             self.draw_right_column(game, fx, &l);
         }
         self.draw_callouts(fx, &l);
+
+        if platform::is_touch_device() && !game.is_over() {
+            self.draw_pause_button(l.pause_button(), game.paused, &l);
+        }
 
         if game.paused {
             self.draw_pause(&l);
@@ -800,6 +836,24 @@ impl Renderer {
         }
     }
 
+    /// The gestures, as the key help lists keys: gesture at `x`, action at `action_x`.
+    fn draw_touch_help(&self, x: f32, mut y: f32, action_x: f32, ink: Color, l: &Layout) {
+        let rows = [
+            ("Drag sideways", "Move"),
+            ("Tap right side", "Rotate"),
+            ("Tap left side", "Rotate back"),
+            ("Drag down", "Soft drop"),
+            ("Flick down", "Hard drop"),
+            ("Flick up", "Hold"),
+            ("Back", "Pause"),
+        ];
+        for (gesture, action) in rows {
+            self.text(gesture, x, y, l.t12(), Weight::Bold, ink);
+            self.text(action, action_x, y, l.t12(), Weight::Regular, ink);
+            y += l.cell * 0.8;
+        }
+    }
+
     /// The held piece in a painted slot `w` wide, under its label.
     #[allow(clippy::too_many_arguments)]
     fn draw_hold_slot(
@@ -831,7 +885,9 @@ impl Renderer {
             };
             self.draw_piece_in(k, center, c * 0.8, color, opacity);
         } else {
-            let hint = if l.upright {
+            let hint = if platform::is_touch_device() {
+                "Flick up to hold"
+            } else if l.upright {
                 "C to hold"
             } else {
                 "Press C to hold a piece"
@@ -854,7 +910,14 @@ impl Renderer {
         } else {
             l.cell * 3.0
         };
-        self.text("Next", x, label_y, l.t12(), Weight::Regular, alpha(INK, 0.75));
+        self.text(
+            "Next",
+            x,
+            label_y,
+            l.t12(),
+            Weight::Regular,
+            alpha(INK, 0.75),
+        );
         self.slot(x, slot_y, w, slot_h, l);
         if let Some(&k) = game.queue.front() {
             self.draw_piece_in(
@@ -968,8 +1031,22 @@ impl Renderer {
         self.text("Level", col, label_y, l.t12(), Weight::Regular, soft);
         self.text("Lines", col2, label_y, l.t12(), Weight::Regular, soft);
         let value_y = label_y + l.t24() * 1.05;
-        self.text(&game.level.to_string(), col, value_y, l.t24(), Weight::Bold, INK);
-        self.text(&game.lines.to_string(), col2, value_y, l.t24(), Weight::Bold, INK);
+        self.text(
+            &game.level.to_string(),
+            col,
+            value_y,
+            l.t24(),
+            Weight::Bold,
+            INK,
+        );
+        self.text(
+            &game.lines.to_string(),
+            col2,
+            value_y,
+            l.t24(),
+            Weight::Bold,
+            INK,
+        );
         let chain_x = col2 + c * 1.6;
         let combo = game.combo.saturating_sub(1);
         if combo > 0 {
@@ -992,13 +1069,45 @@ impl Renderer {
         self.draw_next_slot(game, next_x, label_y, slot_y, slot_w, l);
         let rest_x = next_x + slot_w + gap * 0.6;
         let (each_w, each_h) = ((l.strip_x1 - rest_x) / 2.0, slot_h / 2.0);
-        for (i, &k) in game.queue.iter().skip(1).take(NEXT_PREVIEWS - 1).enumerate() {
+        for (i, &k) in game
+            .queue
+            .iter()
+            .skip(1)
+            .take(NEXT_PREVIEWS - 1)
+            .enumerate()
+        {
             let (col, row) = ((i % 2) as f32, (i / 2) as f32);
-            let center = vec2(
-                rest_x + each_w * (col + 0.5),
-                slot_y + each_h * (row + 0.5),
-            );
+            let center = vec2(rest_x + each_w * (col + 0.5), slot_y + each_h * (row + 0.5));
             self.draw_piece_in(k, center, c * 0.42, livery(k), 1.0);
+        }
+    }
+
+    /// A painted steel plate with an ink edge: two bars to pause, or an arrow to carry on.
+    fn draw_pause_button(&self, r: Rect, paused: bool, l: &Layout) {
+        let c = l.cell;
+        draw_rectangle(r.x + c * 0.1, r.y + c * 0.12, r.w, r.h, alpha(INK, 0.18));
+        draw_rectangle(r.x, r.y, r.w, r.h, YELLOW);
+        draw_rectangle(
+            r.x,
+            r.y + r.h * 0.82,
+            r.w,
+            r.h * 0.18,
+            mix(YELLOW, INK, 0.2),
+        );
+        draw_rectangle_lines(r.x, r.y, r.w, r.h, (c * 0.05).max(1.5), INK);
+        let m = r.center();
+        let s = r.w * 0.2;
+        if paused {
+            draw_triangle(
+                m + vec2(-s * 0.8, -s),
+                m + vec2(-s * 0.8, s),
+                m + vec2(s, 0.0),
+                INK,
+            );
+        } else {
+            for dx in [-0.7, 0.25] {
+                draw_rectangle(m.x + dx * s, m.y - s, s * 0.45, s * 2.0, INK);
+            }
         }
     }
 
@@ -1208,7 +1317,20 @@ impl Renderer {
         let a = ((t - TITLE_LAND - 0.15) / 0.4).clamp(0.0, 1.0);
         if a > 0.0 {
             let y = l.board.y + if l.upright { c * 6.6 } else { c * 9.0 };
-            self.centered_key_lines(&[("Enter", "Start")], y, a, l);
+            if platform::is_touch_device() {
+                let ink = alpha(CHALK, a);
+                self.text_centered(
+                    "Tap to start",
+                    cx,
+                    y - l.t12() * 0.4,
+                    l.t18(),
+                    1.0,
+                    Weight::Bold,
+                    ink,
+                );
+            } else {
+                self.centered_key_lines(&[("Enter", "Start")], y, a, l);
+            }
             if game.high_score > 0 {
                 let best = format!("Best {}", group_digits(game.high_score as u64));
                 self.text_centered(
@@ -1229,7 +1351,11 @@ impl Renderer {
                 let x = l.board.x + c * 1.6;
                 let y = l.board.y + c * 9.4;
                 let ink = alpha(CHALK, a);
-                self.draw_key_help(muted, music_on, x, y, x + c * 2.6, ink, l);
+                if platform::is_touch_device() {
+                    self.draw_touch_help(x, y, x + c * 3.2, ink, l);
+                } else {
+                    self.draw_key_help(muted, music_on, x, y, x + c * 2.6, ink, l);
+                }
             }
         } else {
             self.draw_left_column(game, muted, music_on, true, l);

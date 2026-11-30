@@ -1,4 +1,4 @@
-//! Keyboard → [`core::Input`], including DAS/ARR auto-repeat for sideways movement.
+//! Keys → [`core::Input`], including DAS/ARR auto-repeat for sideways movement.
 
 use macroquad::prelude::*;
 
@@ -61,11 +61,11 @@ impl AutoShift {
 }
 
 #[derive(Default)]
-pub struct Controls {
+pub struct Keyboard {
     shift: AutoShift,
 }
 
-impl Controls {
+impl Keyboard {
     pub fn poll(&mut self, dt: f32) -> Input {
         let mut actions = Vec::new();
         let pressed = |keys: &[KeyCode]| keys.iter().any(|&k| is_key_pressed(k));

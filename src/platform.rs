@@ -1,5 +1,5 @@
-//! What differs between desktop and Android: where saves go and whether
-//! motion starts reduced.
+//! What differs between desktop and Android: where saves go, whether the
+//! player has a touch screen, and whether motion starts reduced.
 //!
 //! This is the only file that checks for Android. Everything else asks
 //! here, so the rest of the game builds the same way for both.
@@ -40,6 +40,30 @@ pub fn data_dir_from(env: impl Fn(&str) -> Option<String>) -> Option<PathBuf> {
         PathBuf::from(non_empty("HOME")?).join(".local/share")
     };
     Some(base.join(APP_DIR))
+}
+
+/// Whether to read touches and show the on-screen pause button. Desktop
+/// stays keyboard-only, even on a touch screen, so it plays as before.
+pub fn is_touch_device() -> bool {
+    cfg!(target_os = "android")
+}
+
+/// How many of macroquad's touch pixels make one density-independent
+/// pixel (Android's dp, about 1/160 inch), so gestures feel the same size
+/// on every screen.
+///
+/// On Android miniquad reports physical pixels, so this is the display
+/// density. On desktop macroquad already divides by the DPI scale.
+#[cfg(not(target_os = "android"))]
+pub fn touch_px_per_dp() -> f32 {
+    1.0
+}
+
+/// Read once and kept, since the layout asks every frame.
+#[cfg(target_os = "android")]
+pub fn touch_px_per_dp() -> f32 {
+    static DENSITY: std::sync::OnceLock<f32> = std::sync::OnceLock::new();
+    *DENSITY.get_or_init(|| android::density().filter(|d| *d > 0.0).unwrap_or(1.0))
 }
 
 /// Reduced motion before the player has chosen. On Android it follows
@@ -87,6 +111,38 @@ mod android {
                 return None;
             }
             Some(PathBuf::from(get_utf_str!(env, path)))
+        }
+    }
+
+    /// `getResources().getDisplayMetrics().density`.
+    pub fn density() -> Option<f32> {
+        // SAFETY: as in `files_dir`.
+        unsafe {
+            let env = attach_jni_env();
+            let res = call_object_method!(
+                env,
+                ACTIVITY,
+                "getResources",
+                "()Landroid/content/res/Resources;"
+            );
+            if threw(env) || res.is_null() {
+                return None;
+            }
+            let metrics = call_object_method!(
+                env,
+                res,
+                "getDisplayMetrics",
+                "()Landroid/util/DisplayMetrics;"
+            );
+            if threw(env) || metrics.is_null() {
+                return None;
+            }
+            let class = (**env).GetObjectClass.unwrap()(env, metrics);
+            let field = (**env).GetFieldID.unwrap()(env, class, c"density".as_ptr(), c"F".as_ptr());
+            if threw(env) || field.is_null() {
+                return None;
+            }
+            Some((**env).GetFloatField.unwrap()(env, metrics, field))
         }
     }
 

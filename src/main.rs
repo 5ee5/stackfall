@@ -59,7 +59,7 @@ async fn main() {
     let mut audio = Audio::load().await;
     let mut saved_high = highscore::load();
     let mut game = Game::new(seed, saved_high);
-    let mut controls = Controls::default();
+    let mut controls = Controls::new();
     let reduced_motion = match std::env::var_os("STACKFALL_REDUCED_MOTION") {
         Some(v) => v != "0",
         None => platform::reduced_motion_default(),
@@ -87,7 +87,10 @@ async fn main() {
         // Clamp so a dragged window or a hitch doesn't teleport pieces.
         let dt = get_frame_time().min(0.05);
 
-        if is_key_pressed(KeyCode::Q) || is_quit_requested() {
+        controls.poll(render::touch_targets(&game, title.is_some()));
+        // Android's back button leaves from the title screen; in a game it pauses.
+        let back_out = title.is_some() && controls.back();
+        if is_key_pressed(KeyCode::Q) || is_quit_requested() || back_out {
             save_if_higher(&game);
             break;
         }
@@ -107,8 +110,7 @@ async fn main() {
                 fx.title_landing(x0, x0 + TITLE_WIDTH, core::VISIBLE_HEIGHT as f32);
                 audio.title_landing();
             }
-            let start = [KeyCode::Enter, KeyCode::KpEnter, KeyCode::Space];
-            if *t > 0.3 && start.iter().any(|&k| is_key_pressed(k)) {
+            if *t > 0.3 && controls.start() {
                 title = None;
                 // The game built at launch hasn't been updated yet, so it's already fresh:
                 // no restart (which would also cut the music back to bar 1). Game input starts
@@ -116,7 +118,11 @@ async fn main() {
                 audio.game_start();
             }
         } else {
-            let input = controls.poll(dt);
+            let mut input = controls.game_input(dt, render::touch_targets(&game, false));
+            // On touch, a tap once the results slip is up plays again.
+            if matches!(game.phase, core::Phase::GameOver(t) if t > 1.0) && controls.tapped() {
+                input.actions.push(core::Action::Restart);
+            }
             game.update(dt, &input);
         }
         let events = game.take_events();
